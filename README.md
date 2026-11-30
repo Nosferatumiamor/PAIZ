@@ -58,7 +58,7 @@ Full measurement log: [`engine/Docs/USAGES.md`](engine/Docs/USAGES.md) and [`eng
   This is the main known weakness, and the reason long jobs are meant to run as background tasks.
 - **Tested on one machine.** Smaller and bigger machines should benefit the same way (more RAM = fewer SSD reads), but this
   has not been measured yet.
-- **Windows + NVIDIA (CUDA) only** for now. The engine is built by hand (scripts below); there is no installer yet.
+- **Windows + NVIDIA (CUDA) only** for now. A Windows installer is provided on the Releases page; the engine can also be built from source (scripts below).
 - **Lossy modes are opt-in** and always marked (see below).
 
 ## Features

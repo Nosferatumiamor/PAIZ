@@ -2,6 +2,8 @@
 
 # PAIZ — faire tourner des modèles d'IA « trop gros » sur la machine que tu as
 
+> Un projet de **GROM** · [grom-books.fr](https://grom-books.fr/)
+
 *La présentation complète est en anglais : [README.md](README.md).*
 
 ![Ma collection](docs/screenshots/models.png)

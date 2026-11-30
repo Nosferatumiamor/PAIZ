@@ -2,6 +2,8 @@
 
 # PAIZ — run "too big" AI models on the machine you have
 
+> A project by **GROM** · [grom-books.fr](https://grom-books.fr/)
+
 **PAIZ is a local AI workbench built around a weight-streaming engine.** It runs Mixture-of-Experts (MoE) language models
 that are normally too heavy for your graphics card and RAM — a 48 GB model on a 12 GB GPU with 32 GB of RAM — by streaming
 their experts from the SSD as they are needed.

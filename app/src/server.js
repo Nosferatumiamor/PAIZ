@@ -51,6 +51,7 @@ import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
 import { listShelf, shelve, restore, shelfState } from './shelf.js';
 import { diskHealth, scanCaches, flushCache, startBackup, backup, scanLeftovers, removeLeftovers } from './maintenance.js';
+import { startPartialSweeper, sweepPartials, partialsConfig, setPartialsConfig, findStalePartials, auditTransfers, auditDamaged } from './partials.js';
 import { sweepOrphans, findStrays, stopStray } from './orphans.js';
 import { pickFolder, pickFiles } from './pickfolder.js';
 import { listTasks, getTask, addTask, cancelTask, retryTask, removeTask, clearFinished, startTasks, editTask, launchTasks, reorderTasks, queueControl, queueState } from './tasks.js';
@@ -539,6 +540,20 @@ export function createServer(db) {
         sendJson(res, 200, await removeLeftovers(db, { ids: b.ids, permanent: b.permanent === true }));
         return;
       }
+      // ménage automatique des téléchargements abandonnés (.part…) : état, réglage, lancement immédiat
+      if (req.method === 'GET' && pathname === '/api/maintenance/partials') { sendJson(res, 200, { config: partialsConfig(db), stale: await findStalePartials(db) }); return; }
+      if (req.method === 'POST' && pathname === '/api/maintenance/partials') {
+        const b = await readBody(req);
+        const config = setPartialsConfig(db, { on: b.on, days: b.days });
+        sendJson(res, 200, { config, ...(b.sweep === true ? await sweepPartials(db, { force: true }) : {}) });
+        return;
+      }
+      // contrôle des déplacements : anciens emplacements encore présents (GET = liste, POST = efface ceux qui sont identiques à l'exemplaire rangé)
+      if (pathname === '/api/maintenance/audit' && (req.method === 'GET' || req.method === 'POST')) {
+        const apply = req.method === 'POST';
+        const moves = await auditTransfers(db, { apply }); const damaged = await auditDamaged(db, { apply });
+        sendJson(res, 200, { ...moves, damaged }); return;
+      }
       if (req.method === 'GET' && pathname === '/api/models/recent') { sendJson(res, 200, { recent: recentMap(db) }); return; }
       if (req.method === 'GET' && pathname === '/api/usage/models') { sendJson(res, 200, usageReport(db)); return; }
       if (req.method === 'GET' && pathname === '/api/tools/budget') { sendJson(res, 200, budgetPanel(db, relayStatus().rates?.prefill)); return; }
@@ -969,6 +984,7 @@ export async function startServer({ port = DEFAULT_PORT, open = false, host = '1
   });
   startTasks(db);
   startMemory(db);
+  startPartialSweeper(db);
   seedWebSearch(db);
   if (autoload) setTimeout(() => { autoloadLast(db).catch((e) => console.log('Chargement auto : ' + (e.message || e))); }, 1500).unref?.();
   const url = `http://${host}:${port}`;

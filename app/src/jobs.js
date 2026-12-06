@@ -242,6 +242,22 @@ export function startScanAllJob(db, {
 
 function meansMove(mode) { return mode !== 'copy'; }
 
+// Une copie en cours s'écrit sous ce nom, puis prend son vrai nom seulement une fois vérifiée : un transfert coupé (plantage, coupure)
+// ne laisse jamais un fichier tronqué qui porte le nom d'un modèle. Le ménage efface ces restes (voir partials.js / auditTransfers).
+export const TRANSFER_PART = '.paiz.part';
+
+// Retire la source après une copie vérifiée. Windows refuse d'effacer un fichier ouvert par un programme (SwarmUI, ComfyUI…) :
+// on réessaie un peu, puis on abandonne proprement (l'appelant retire alors la copie : jamais deux exemplaires laissés derrière).
+async function unlinkWithRetry(p, tries = 6) {
+  for (let i = 0; ; i++) {
+    try { await fsp.unlink(p); return; } catch (e) {
+      if (e.code === 'ENOENT') return;
+      if (i >= tries - 1 || !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
+      await new Promise((r) => setTimeout(r, 250 * 2 ** i));
+    }
+  }
+}
+
 function uniqueDestination(dest) {
   if (!existsSync(dest)) return dest;
   const dir = path.dirname(dest);
@@ -355,14 +371,33 @@ async function transferOne(db, job, assetId, destRoot, mode, opts = {}) {
   // exactDest : retour à l'adresse précise d'où le modèle était parti (doit rester dans le repo cible)
   const { dest: planned, rel } = opts.exactDest ? { dest: path.resolve(opts.exactDest), rel: path.relative(destRoot.path, path.resolve(opts.exactDest)) } : planDestination(asset, destRoot, opts.organize === true, opts.folder || null);
   if (opts.exactDest && planned.toLowerCase() === asset.abs_path.toLowerCase()) throw new Error('La source et la destination sont identiques.');
+  const volumeSrc = volumeOf(asset.abs_path);
+  const volumeDst = volumeOf(destRoot.path);
+  const sameVolume = volumeSrc.toLowerCase() === volumeDst.toLowerCase();
+
+  // Le même fichier est DÉJÀ à destination (rangé plus tôt, copie manuelle…) : on ne crée pas « nom (2) ». Contenu vérifié en entier
+  // (SHA-256 des deux côtés) ; s'il est identique, un déplacement retire seulement la source et la fiche pointe sur l'exemplaire déjà là.
+  if (meansMove(mode) && existsSync(planned)) {
+    const st = await fsp.stat(planned).catch(() => null);
+    if (st?.isFile() && st.size === asset.size_bytes) {
+      job.progress.phase = 'verify'; job.progress.current = `Comparaison avec l'exemplaire déjà rangé : ${asset.file_name}`;
+      const [h1, h2] = [await fullHashFile(asset.abs_path), await fullHashFile(planned)];
+      if (h1 === h2) {
+        await unlinkWithRetry(asset.abs_path).catch((e) => { throw new Error(`Exemplaire identique déjà rangé, mais la source n'a pas pu être retirée (${e.code || e.message}) : ferme le programme qui l'utilise et relance. Rien d'autre n'a changé.`); });
+        db.prepare('DELETE FROM assets WHERE abs_path = ? COLLATE NOCASE AND id <> ?').run(planned, asset.id);
+        db.prepare('UPDATE assets SET abs_path = ?, rel_path = ?, root_id = ?, managed = 1, state = \'present\', last_seen_at = ?, sha256 = ? WHERE id = ?')
+          .run(planned, path.relative(destRoot.path, planned), destRoot.id, nowIso(), h1, asset.id);
+        logEvent(db, 'move', asset.id, { from: asset.abs_path, to: planned, mode: 'already-there' });
+        noteMove(db, asset, srcRoot, destRoot);
+        return { assetId: asset.id, path: planned, rootId: destRoot.id, mode: 'move', bytes: 0, alreadyThere: true };
+      }
+    }
+  }
+
   const dest = uniqueDestination(planned);
   // If the index still knows a row for this destination but no file exists there,
   // drop it so the UNIQUE(abs_path) constraint cannot fire after the transfer.
   db.prepare('DELETE FROM assets WHERE abs_path = ? COLLATE NOCASE AND id <> ?').run(dest, asset.id);
-
-  const volumeSrc = volumeOf(asset.abs_path);
-  const volumeDst = volumeOf(destRoot.path);
-  const sameVolume = volumeSrc.toLowerCase() === volumeDst.toLowerCase();
 
   if (meansMove(mode) && sameVolume) {
     // Instant rename: no copy, no extra space needed.
@@ -385,32 +420,42 @@ async function transferOne(db, job, assetId, destRoot, mode, opts = {}) {
 
   job.progress.phase = meansMove(mode) ? 'move' : 'copy';
   job.progress.current = asset.file_name;
-  const copied = await copyWithProgress(asset.abs_path, dest, job, asset.size_bytes);
+  const tmp = dest + TRANSFER_PART;
+  await fsp.rm(tmp, { force: true }).catch(() => {}); // reste d'un transfert coupé vers la même adresse
+  const copied = await copyWithProgress(asset.abs_path, tmp, job, asset.size_bytes);
 
   // Vérification AVANT toute suppression : taille exacte + SHA-256 complet relu sur la DESTINATION (le fichier est relu depuis le disque cible),
   // comparé à l'empreinte de ce qui a été lu à la source. Au moindre écart : la copie est effacée et la source reste intacte.
   job.progress.phase = 'verify';
   job.progress.bytes = 0;
   job.progress.current = `Vérification de ${asset.file_name}`;
-  const dstStat = await fsp.stat(dest);
+  const dstStat = await fsp.stat(tmp);
   // Vérification. Par défaut « échantillons » : 64 morceaux de 1 Mio répartis sur tout le fichier (début et fin compris), relus sur la copie
   // et comparés octet par octet à la source : quelques secondes au lieu de relire tout le fichier (des dizaines de minutes sur un disque lent).
   // L'écriture elle-même est déjà contrôlée par le système ; réglage transfer.verify = 'full' pour relire et hacher toute la copie.
   const full = getSetting(db, 'transfer.verify', 'sample') === 'full';
-  const fail = async (e) => { await fsp.rm(dest, { force: true }).catch(() => {}); throw e; };
+  const fail = async (e) => { await fsp.rm(tmp, { force: true }).catch(() => {}); throw e; };
   let destSha = null;
   if (dstStat.size === copied) {
-    if (full) destSha = await fullHashFile(dest, (pos) => { job.progress.bytes = pos; if (job.cancelled) throw Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }); }).catch(fail);
-    else destSha = (await sampleEqual(asset.abs_path, dest, copied, job).catch(fail)) ? job.srcSha : null;
+    if (full) destSha = await fullHashFile(tmp, (pos) => { job.progress.bytes = pos; if (job.cancelled) throw Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' }); }).catch(fail);
+    else destSha = (await sampleEqual(asset.abs_path, tmp, copied, job).catch(fail)) ? job.srcSha : null;
   }
   if (destSha === null || destSha !== job.srcSha || copied !== asset.size_bytes) {
-    await fsp.rm(dest, { force: true }).catch(() => {});
+    await fsp.rm(tmp, { force: true }).catch(() => {});
     throw new Error('Vérification échouée : le fichier copié ne correspond pas à la source (taille ou SHA-256). La copie a été effacée, la source est intacte.');
   }
+  // vérifiée : la copie prend son vrai nom (renommage sur le même disque, instantané)
+  if (existsSync(dest)) await fail(new Error(`La destination est apparue pendant la copie : ${dest}. Rien n'a été déplacé.`));
+  await fsp.rename(tmp, dest).catch(fail);
   const check = await quickHashFile(dest, copied);
 
   if (meansMove(mode)) {
-    await fsp.unlink(asset.abs_path);
+    // retrait de la source : s'il échoue (fichier ouvert par un programme), la copie est retirée → jamais deux exemplaires, la fiche ne ment pas
+    try { await unlinkWithRetry(asset.abs_path); } catch (e) {
+      await fsp.rm(dest, { force: true }).catch(() => {});
+      throw new Error(`La source n'a pas pu être retirée (${e.code || e.message}) : un programme l'utilise sans doute (SwarmUI, ComfyUI…). La copie a été retirée, le modèle est resté à sa place. Ferme ce programme et relance.`);
+    }
+    if (existsSync(asset.abs_path) || !existsSync(dest)) throw new Error(`Contrôle après déplacement échoué pour ${asset.file_name} : source encore présente ou copie absente.`);
     const newRel = path.relative(destRoot.path, dest);
     db.prepare('UPDATE assets SET abs_path = ?, rel_path = ?, root_id = ?, managed = 1, state = \'present\', last_seen_at = ?, sha256 = ? WHERE id = ?')
       .run(dest, newRel, destRoot.id, nowIso(), destSha, asset.id);

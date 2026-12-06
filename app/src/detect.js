@@ -254,6 +254,43 @@ export async function readGgufHeader(absPath) {
   }
 }
 
+// GGUF complet ? L'en-tête dit où commence chaque tensor : si le fichier s'arrête AVANT le début du dernier, il est forcément tronqué
+// (copie ou téléchargement interrompu qui a gardé le vrai nom) et aucun programme ne pourra le charger. Lecture progressive de l'en-tête
+// (2 Mio, puis plus si besoin) : quelques Mo lus au plus, même pour un modèle de 50 Go.
+// Renvoie { truncated, size, minSize } ou null si l'en-tête est illisible (on ne conclut alors rien).
+export async function ggufCompleteness(absPath) {
+  const fh = await fsp.open(absPath, 'r');
+  try {
+    const { size } = await fh.stat();
+    for (let cap = 2 * 1024 * 1024; ; cap *= 4) {
+      const n = Math.min(size, cap); const buf = Buffer.alloc(n);
+      await fh.read(buf, 0, n, 0);
+      if (buf.toString('latin1', 0, 4) !== 'GGUF') return null;
+      try {
+        const rd = new GgufReader(buf); rd.pos = 4;
+        const version = rd.u32(); if (version < 2) return null;
+        const tensors = rd.u64(); const kvs = rd.u64();
+        let align = 32;
+        for (let i = 0; i < kvs; i++) {
+          const key = rd.str(); const type = rd.u32();
+          if (key === 'general.alignment' && type === 4) align = rd.u32() || 32; else skipGgufValue(rd, type);
+        }
+        let maxOffset = 0;
+        for (let i = 0; i < tensors; i++) {
+          rd.str(); const dims = rd.u32(); if (dims > 8) return null;
+          for (let d = 0; d < dims; d++) rd.u64();
+          rd.u32(); const off = rd.u64(); if (off > maxOffset) maxOffset = off;
+        }
+        const dataStart = Math.ceil(rd.pos / align) * align;
+        const minSize = dataStart + maxOffset;
+        return { truncated: tensors > 0 && size <= minSize, size, minSize };
+      } catch (e) {
+        if (!/eof|bad string|out of bounds/.test(String(e.message)) || n >= size || cap >= 128 * 1024 * 1024) return null; // vraie erreur, ou en-tête démesuré
+      }
+    }
+  } catch { return null; } finally { await fh.close(); }
+}
+
 // ---------------------------------------------------------------------------
 // Sidecar metadata (Civitai helper etc.)
 // ---------------------------------------------------------------------------

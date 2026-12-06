@@ -94,7 +94,11 @@ function paint() {
     .sort((x, y) => (Date.parse(S.recent[y.id] || 0) || 0) - (Date.parse(S.recent[x.id] || 0) || 0) || (S.fresh.has(y.id) - S.fresh.has(x.id)) || y.size_bytes - x.size_bytes);
   const shelves = [['ready', 'Prêts à lancer', 'sur le SSD rapide', vis.filter((a) => a.root_role === 'active')], ['store', 'En réserve', 'rangés sur les disques de stockage', vis.filter((a) => a.root_role === 'store')], ['other', 'Ailleurs', 'dossiers suivis par PAIZ', vis.filter((a) => a.root_role !== 'active' && a.root_role !== 'store')]].filter((s) => s[3].length);
   const counts = Object.fromEntries(FILTERS.map(([f]) => [f, S.items.filter((a) => { const k = kindOf(a); return f === 'all' ? (k === 'llm' || k === 'media') : k === f; }).length]));
-  const qrow = S.quant?.running ? `<div class="v2-qrow"><b>Version légère de ${esc(S.quant.name)} (${esc(S.quant.target)}) en préparation</b><div class="v2-bar"><i style="width:${Number(S.quant.pct) || 0}%"></i></div><span class="v2-muted">${Number(S.quant.pct) || 0} % · elle apparaîtra ici en orange</span></div>` : '';
+  // « Tout » ne montre pas les accessoires ni les LoRA : on rappelle ce qu'ils occupent sur le SSD, pour qu'ils ne restent pas oubliés au rangement
+  const hidden = S.filter === 'all' ? S.items.filter((a) => a.root_role === 'active' && (kindOf(a) === 'acc' || kindOf(a) === 'lora')) : [];
+  const hiddenBytes = hidden.reduce((n, a) => n + (a.size_bytes || 0), 0);
+  const hiddenRow = hiddenBytes > 1024 ** 3 ? `<div class="v2-qrow"><b>${hidden.length} accessoire(s) et LoRA (${go(hiddenBytes)}) occupent aussi le SSD</b><span class="v2-muted">Ils ne s'affichent pas dans « Tout » : encodeurs, VAE, ControlNet, LoRA…</span><span><button class="v2-btn" data-f="acc">Voir les accessoires</button> <button class="v2-btn" data-f="lora">Voir les LoRA</button></span></div>` : '';
+  const qrow = hiddenRow + (S.quant?.running ? `<div class="v2-qrow"><b>Version légère de ${esc(S.quant.name)} (${esc(S.quant.target)}) en préparation</b><div class="v2-bar"><i style="width:${Number(S.quant.pct) || 0}%"></i></div><span class="v2-muted">${Number(S.quant.pct) || 0} % · elle apparaîtra ici en orange</span></div>` : '');
   el.innerHTML = `<div class="v2-coll">
     <div class="v2-ctools">
       <input class="v2-search" id="v2-q" type="search" placeholder="Chercher un modèle…" value="${esc(S.q)}" aria-label="Chercher un modèle">

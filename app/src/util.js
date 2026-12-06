@@ -4,7 +4,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 
 export const APP_NAME = 'PAIZ';
-export const APP_VERSION = '0.3.1';
+export const APP_VERSION = '0.3.2';
 
 // Files we consider "AI model" candidates while scanning.
 export const MODEL_EXTENSIONS = new Set([

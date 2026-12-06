@@ -11,6 +11,7 @@ import { provision } from './components.js';
 import { assertProjectAllowed } from './guard.js';
 import { rememberOrigin } from './confs.js';
 import { startJob } from './jobs.js';
+import { rememberDownloadDir } from './partials.js';
 import { scanPath } from './scanner.js';
 import { fullHashFile, freeSpace, safeFileName } from './util.js';
 
@@ -102,8 +103,9 @@ export function startDownload(db, { id, files, toRoot, toDir, folder }) {
   const dir = path.join(base, sub);
   const total = files.reduce((s, f) => s + (Number(f.size) || 0), 0);
   const label = path.basename(files[0].path).replace(PART, '.gguf');
-  return startJob('download', `Téléchargement de ${label}${files.length > 1 ? ` (${files.length} parties)` : ''} → ${where}`, { id, toRoot: root?.id ?? null, toDir: root ? null : base }, async (job) => {
+  return startJob('download', `Téléchargement de ${label}${files.length > 1 ? ` (${files.length} parties)` : ''} → ${where}`, { id, toRoot: root?.id ?? null, toDir: root ? null : base, dir }, async (job) => {
     await fsp.mkdir(dir, { recursive: true });
+    try { rememberDownloadDir(db, dir); } catch { /* surveillance des partiels : facultative */ }
     const todo = files.map((f) => ({ ...f, name: safeFileName(path.basename(f.path)), size: Number(f.size) || 0 }));
     for (const f of todo) {
       f.dest = path.join(dir, f.name);
@@ -133,7 +135,11 @@ export function startDownload(db, { id, files, toRoot, toDir, folder }) {
         // le 416 de Hugging Face ne porte pas de Content-Range : la taille complète vient d'une requête HEAD (qui suit la redirection)
         const head = await fetch(url, { method: 'HEAD', headers: UA, redirect: 'follow' }).catch(() => null);
         const total = Number(head?.headers.get('content-length')) || Number(head?.headers.get('x-linked-size')) || 0;
-        if (total && total === f.have) f.expected = f.have; else throw new Error('Téléchargement refusé : HTTP 416 (le fichier partiel ne correspond pas à la taille annoncée : supprime-le et relance).');
+        if (total && total === f.have) f.expected = f.have;
+        else {
+          if (total && f.have > total) { await fsp.rm(f.part, { force: true }); throw new Error('Téléchargement refusé : HTTP 416 (le fichier partiel était plus gros que le fichier annoncé, donc cassé : il a été supprimé, relance le téléchargement).'); }
+          throw new Error('Téléchargement refusé : HTTP 416 (le fichier partiel ne correspond pas à la taille annoncée : supprime-le et relance).');
+        }
       } else if (!(res.status === 200 || res.status === 206)) throw new Error(`Téléchargement refusé : HTTP ${res.status}`);
       if (res.status === 200 && f.have) { done -= f.have; f.have = 0; } // le serveur ne reprend pas : on repart de zéro pour ce fichier
       if (res.status !== 416) { // taille attendue = celle annoncée par le serveur (celle de l'appelant peut être approximative)

@@ -273,3 +273,22 @@ body.v2 #view-tools .tool-card { border-radius: 16px; }
 .v2-setup section { margin: 12px 0; }
 .v2-setup h3 { margin: 0 0 4px; font: 800 15px/1.3 var(--display); }
 .v2-setup .su-model { display: block; margin: 8px 0; line-height: 1.4; }
+
+/* LoRA dont les métadonnées évoquent du contenu impliquant des mineurs : indice à vérifier */
+.v2-chip.warn { background: rgba(224, 82, 82, .18); color: #ff9a9a; }
+.v2-warnbox { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 0 0 14px; padding: 12px 14px; border: 1px solid rgba(224, 82, 82, .45); border-radius: 10px; background: rgba(224, 82, 82, .08); font-size: 13px; line-height: 1.4; }
+.v2-warnbox b { color: #ff9a9a; }
+.v2-warnbox.in { margin: 0 0 12px; }
+.v2-chip.nsfw { background: rgba(240, 160, 60, .18); color: #ffc078; }
+.v2-chk { margin: 0 0 14px; display: flex; flex-direction: column; gap: 10px; }
+.v2-chkrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.v2-chkbox { display: flex; flex-direction: column; gap: 6px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); font-size: 13px; line-height: 1.4; }
+.v2-chkbox.sfw { border-color: rgba(80, 190, 120, .45); background: rgba(80, 190, 120, .07); }
+.v2-chkbox.sfw > b { color: #7fdca0; }
+.v2-chkbox.nsfw { border-color: rgba(240, 160, 60, .5); background: rgba(240, 160, 60, .07); }
+.v2-chkbox.nsfw > b { color: #ffc078; }
+.v2-chkbox.problem { border-color: rgba(224, 82, 82, .55); background: rgba(224, 82, 82, .09); }
+.v2-chkbox.problem > b { color: #ff9a9a; }
+.v2-wl { display: flex; flex-wrap: wrap; gap: 4px; }
+.v2-w { padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); font-size: 12px; }
+.v2-w i { opacity: .6; font-style: normal; }

@@ -32,7 +32,7 @@ const isLossy = (n) => /(?:^|[-_.])I?Q[23](?:_[A-Z0-9]+)*\.gguf$/i.test(n);
 const nice = (a) => (a.title || a.file_name).replace(/\.(gguf|safetensors|ckpt|pt|bin|sft|pth|onnx)$/i, '');
 const FILTERS = [['all', 'Tout'], ['llm', 'Discussion'], ['media', 'Images et vidéo'], ['lora', 'LoRA'], ['acc', 'Accessoires']];
 
-const S = { moe: {}, items: [], recent: {}, usage: {}, fresh: new Set(), eng: null, filter: 'all', q: '', sel: null, tab: 'infos', more: {}, quant: null, qpick: null, rel: {}, opts: {} };
+const S = { flag: {}, chk: '', moe: {}, items: [], recent: {}, usage: {}, fresh: new Set(), eng: null, filter: 'all', q: '', sel: null, tab: 'infos', more: {}, quant: null, qpick: null, rel: {}, opts: {} };
 let qTimer = null;
 
 async function load() {
@@ -45,7 +45,24 @@ async function load() {
   } catch (err) { say(err.message, 'error'); }
   paint();
   call('/api/models/moe').then((m) => { S.moe = m.moe || {}; paint(); }).catch(() => {});
+  call('/api/content-check').then((c) => { S.flag = c.checks || {}; paint(); }).catch(() => {});
   if (S.quant?.running) { clearTimeout(qTimer); qTimer = setTimeout(load, 1500); }
+}
+
+// Classement d'après le texte (étiquettes d'entraînement, nom, fiche) : vert SFW, orange NSFW, rouge à vérifier, gris inconnu. Les mots en cause sont toujours visibles.
+const CHK = { sfw: ['go', 'SFW', 'Aucun terme adulte ni problématique trouvé dans le texte du fichier.'], nsfw: ['nsfw', 'NSFW', 'Contenu adulte d’après les étiquettes : indiqué pour le classement seulement.'], problem: ['warn', '⚠ à vérifier', 'Des termes évoquant des mineurs ont été trouvés : ouvre la fiche pour voir lesquels.'], unknown: ['never', '?', 'Presque aucun texte à lire (ni étiquettes ni fiche) : PAIZ ne peut rien affirmer.'] };
+const chkChip = (a) => { const c = S.flag[a.id]; const m = c && CHK[c.level]; return m ? `<span class="v2-chip ${m[0]}" title="${esc(m[2])}">${m[1]}</span>` : ''; };
+const wordList = (arr) => arr.slice(0, 8).map((r) => `<span class="v2-w">${esc(r.term)}${r.images ? ` <i>×${r.images}</i>` : ''}</span>`).join('');
+function chkBox(c) {
+  if (!c) return '';
+  const m = CHK[c.level]; const src = (arr) => [...new Set(arr.flatMap((r) => r.where))].join(', ');
+  let words = '';
+  if (c.problem.length) words += `<div class="v2-lbl">Termes trouvés (${esc(src(c.problem))})</div><div class="v2-wl">${wordList(c.problem)}</div>`;
+  if (c.nsfw.length) words += `<div class="v2-lbl">Termes adultes (${esc(src(c.nsfw))})</div><div class="v2-wl">${wordList(c.nsfw)}</div>`;
+  if (c.top.length) words += `<div class="v2-lbl">Étiquettes les plus fréquentes</div><div class="v2-wl">${c.top.map((t) => `<span class="v2-w">${esc(t.tag)} <i>×${t.n}</i></span>`).join('')}</div>`;
+  const note = c.level === 'problem' ? 'Une étiquette peut être fausse ou mal choisie : à toi de juger. Si c’est bien du contenu illégal, ne le partage pas ; en France tu peux le signaler sur internet-signalement.gouv.fr (ou à la ligne d’aide de ton pays).' : 'PAIZ lit uniquement le texte du fichier (étiquettes, nom, fiche), jamais d’image : ce classement est un indice, pas une garantie.';
+  const title = { sfw: 'SFW : rien d’adulte trouvé', nsfw: 'NSFW : contenu adulte (classement)', problem: c.severity === 'high' ? '⚠ À vérifier : termes explicites trouvés' : '⚠ À vérifier : indices possibles', unknown: 'Inconnu : peu de texte à lire' }[c.level];
+  return `<div class="v2-chkbox ${c.level}"><b>${title}</b>${words}<span class="v2-muted">${esc(note)}</span></div>`;
 }
 
 function card(a) {
@@ -55,6 +72,7 @@ function card(a) {
   const chips = [
     isLossy(a.file_name) ? `<span class="v2-chip light" title="Version allégée (avec perte) : plus rapide, moins fiable">${esc(q)} · légère</span>` : q ? `<span class="v2-chip" title="Niveau de compression">${esc(q)}</span>` : '',
     k === 'llm' && S.moe[a.id] ? (S.moe[a.id].moe ? `<span class="v2-chip moe" title="Modèle à experts (MoE) : ${S.moe[a.id].used || '?'} experts sur ${S.moe[a.id].experts || '?'} par mot. PAIZ le streame : il tourne avec bien moins de mémoire.">MoE</span>` : '<span class="v2-chip" title="Modèle dense : il utilise tous ses poids à chaque mot. PAIZ le lance, mais ne peut pas l’alléger par le streaming.">dense</span>') : '',
+    chkChip(a),
     cur ? '<span class="v2-chip go">en marche</span>' : '',
     u?.status === 'star' ? '<span class="v2-chip go">souvent utilisé</span>' : u?.status === 'jamais' ? '<span class="v2-chip never">jamais utilisé</span>' : '',
     S.fresh.has(a.id) ? '<span class="v2-chip light">nouveau</span>' : '',
@@ -69,7 +87,10 @@ function paint() {
   const el = $('#collection-body'); if (!el) return;
   const keep = el.querySelector('.v2-shelves')?.scrollTop || 0;
   const q = S.q.toLowerCase();
-  const vis = S.items.filter((a) => { const k = kindOf(a); return (S.filter === 'all' ? (k === 'llm' || k === 'media') : k === S.filter) && (!q || (a.title || '').toLowerCase().includes(q) || a.file_name.toLowerCase().includes(q)); })
+  const inCheck = S.filter === 'lora' || S.filter === 'media';
+  const cnt = { sfw: 0, nsfw: 0, problem: 0, unknown: 0 }; for (const a of S.items) { const c = S.flag[a.id]; if (c && (S.filter === 'lora' ? kindOf(a) === 'lora' : kindOf(a) === 'media')) cnt[c.level]++; }
+  const flagBox = inCheck && (cnt.sfw + cnt.nsfw + cnt.problem + cnt.unknown) ? `<div class="v2-chk"><div class="v2-chkrow"><span class="v2-muted">Classement d’après le texte des fichiers :</span>${[['', 'Tous'], ['sfw', 'SFW'], ['nsfw', 'NSFW'], ['problem', '⚠ À vérifier'], ['unknown', 'Inconnu']].map(([k, l]) => `<button class="v2-filt chk-${k || 'all'} ${S.chk === k ? 'on' : ''}" data-chk="${k}">${l}${k ? ` <span>${cnt[k]}</span>` : ''}</button>`).join('')}</div>${cnt.problem ? `<div class="v2-warnbox"><b>⚠ ${cnt.problem} à vérifier</b><span>Leurs étiquettes, leur nom ou leur fiche évoquent des mineurs. PAIZ ne lit que du texte, jamais les images : c’est un indice, pas un verdict. Rien n’est supprimé sans ton accord.</span></div>` : ''}</div>` : '';
+  const vis = S.items.filter((a) => { if (S.chk && inCheck && (S.flag[a.id]?.level || 'unknown') !== S.chk) return false; const k = kindOf(a); return (S.filter === 'all' ? (k === 'llm' || k === 'media') : k === S.filter) && (!q || (a.title || '').toLowerCase().includes(q) || a.file_name.toLowerCase().includes(q)); })
     .sort((x, y) => (Date.parse(S.recent[y.id] || 0) || 0) - (Date.parse(S.recent[x.id] || 0) || 0) || (S.fresh.has(y.id) - S.fresh.has(x.id)) || y.size_bytes - x.size_bytes);
   const shelves = [['ready', 'Prêts à lancer', 'sur le SSD rapide', vis.filter((a) => a.root_role === 'active')], ['store', 'En réserve', 'rangés sur les disques de stockage', vis.filter((a) => a.root_role === 'store')], ['other', 'Ailleurs', 'dossiers suivis par PAIZ', vis.filter((a) => a.root_role !== 'active' && a.root_role !== 'store')]].filter((s) => s[3].length);
   const counts = Object.fromEntries(FILTERS.map(([f]) => [f, S.items.filter((a) => { const k = kindOf(a); return f === 'all' ? (k === 'llm' || k === 'media') : k === f; }).length]));
@@ -80,7 +101,7 @@ function paint() {
       <div class="v2-filters">${FILTERS.map(([f, l]) => `<button class="v2-filt ${S.filter === f ? 'on' : ''}" data-f="${f}">${l} <span>${counts[f]}</span></button>`).join('')}<button class="v2-filt" id="v2-groups" title="Ranger ou rappeler d'un coup tous les modèles d'un projet">📦 Groupes</button></div>
     </div>
     <div class="v2-cmain">
-      <div class="v2-shelves">${qrow}${shelves.map(([id, t, sub, list]) => { const n = S.more[id] ? list.length : Math.min(list.length, 36); return `<section class="v2-shelf"><h2>${t} <span>${list.length} · ${esc(sub)}</span></h2>
+      <div class="v2-shelves">${flagBox}${qrow}${shelves.map(([id, t, sub, list]) => { const n = S.more[id] ? list.length : Math.min(list.length, 36); return `<section class="v2-shelf"><h2>${t} <span>${list.length} · ${esc(sub)}</span></h2>
         <div class="v2-grid">${list.slice(0, n).map(card).join('')}</div>${list.length > n ? `<button class="v2-btn" data-more="${id}">Afficher les ${list.length - n} autres</button>` : ''}</section>`; }).join('') || '<div class="v2-empty"><b>Rien ici.</b> Change de filtre, ou ajoute un dossier dans Réglages › Dossiers suivis.</div>'}</div>
       <div class="v2-side"><aside class="v2-drawer" id="v2-drawer">${drawer()}</aside><div id="v2-moves">${movesHtml()}</div></div>
     </div></div>`;
@@ -168,7 +189,8 @@ function drawer() {
   };
   if (S.tab === 'infos') {
     const src = u?.source;
-    body = `<dl class="v2-kv"><dt>Taille</dt><dd>${go(a.size_bytes)}${k === 'llm' && quantOf(a.file_name) ? ` · ${esc(quantOf(a.file_name))}` : ''}</dd>
+    const flBox = chkBox(S.flag[a.id]);
+    body = `${flBox}<dl class="v2-kv"><dt>Taille</dt><dd>${go(a.size_bytes)}${k === 'llm' && quantOf(a.file_name) ? ` · ${esc(quantOf(a.file_name))}` : ''}</dd>
       <dt>Rangé</dt><dd>${ready ? 'prêt à lancer' : a.root_role === 'store' ? 'en réserve' : 'ailleurs'} · ${esc(a.root_name || '')}</dd>
       <dt>Type</dt><dd>${esc(KIND_LABEL[k])}${a.base_model ? ` · ${esc(a.base_model)}` : ''}</dd>
       ${k === 'llm' && S.moe[a.id] ? `<dt>Streaming</dt><dd>${S.moe[a.id].moe ? `oui : MoE, ${S.moe[a.id].used || '?'} experts sur ${S.moe[a.id].experts || '?'} par mot` : 'non : modèle dense (tous ses poids servent à chaque mot)'}</dd>` : ''}
@@ -207,6 +229,7 @@ function paintDrawer() { const d = $('#v2-drawer'); if (!d) return; d.innerHTML 
 function bind(root) {
   root.querySelector('#v2-q')?.addEventListener('input', (e) => { S.q = e.target.value; clearTimeout(bind.t); bind.t = setTimeout(() => { paint(); const i = $('#v2-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 200); });
   root.querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { S.filter = b.dataset.f; paint(); }; });
+  root.querySelectorAll('[data-chk]').forEach((b) => { b.onclick = () => { S.chk = b.dataset.chk; paint(); }; });
   root.querySelector('#v2-groups')?.addEventListener('click', () => { import('/groups.js').then((m) => m.groupsDialog(() => load())); });
   root.querySelectorAll('[data-more]').forEach((b) => { b.onclick = () => { S.more[b.dataset.more] = true; paint(); }; });
   root.querySelectorAll('.v2-card').forEach((c) => {

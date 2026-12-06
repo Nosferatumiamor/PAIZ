@@ -42,6 +42,7 @@ import { ecurieStatus, setCleanRoot, planReorg, applyReorg, undoLast, writeTrace
 import { ensureOpencode, ocStatus, proxyOc, createSession, sendPrompt, interrupt, restartOpencode, listFreeModels, setSessionModel, usageSummary, noteLocalModel } from './work.js';
 import { seedWebSearch, listMcp, saveMcp, setMcpEnabled, removeMcp, probeServer, searchRegistry, prereqs, CURATED, MCP_CATEGORIES } from './mcp.js';
 import { listConfs, saveConf, deleteConf, updateConf, loadConf } from './confs.js';
+import { checkAssets } from './contentcheck.js';
 import { listGroups, createGroup, deleteGroup, updateGroup, parkGroup, recallGroup } from './groups.js';
 import { linksForAll, moveInfo, moveModel, mergeRoots } from './placement.js';
 import { setupState, markSetupDone, installOpencode, opencodeJob } from './setup.js';
@@ -639,6 +640,13 @@ export function createServer(db) {
       }
 
       // ---- assets -------------------------------------------------------
+      // Repérage local (métadonnées seulement) des LoRA dont les étiquettes annoncent du contenu sexuel impliquant des mineurs : indice à vérifier, rien n'est supprimé tout seul.
+      if (req.method === 'GET' && pathname === '/api/content-check') {
+        const items = ['lora', 'checkpoint'].flatMap((category) => queryAssets(db, { category, limit: 5000 }).items);
+        sendJson(res, 200, { checks: await checkAssets(items) });
+        return;
+      }
+
       if (req.method === 'GET' && pathname === '/api/assets') {
         const filters = parseAssetsQuery(url);
         const { items, total, limit, offset } = queryAssets(db, filters);

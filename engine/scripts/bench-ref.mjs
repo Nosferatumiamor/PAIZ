@@ -48,7 +48,10 @@ async function once(run) {
   const p = spawn(EXE, argv, { cwd: path.dirname(EXE), windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   let errTail = ''; p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-4000); });
   let vramPeak = 0; let privPeak = 0; const avail0 = os.freemem(); let availMin = avail0;
-  const poll = setInterval(() => { const v = vramUsed(); if (v) vramPeak = Math.max(vramPeak, v); availMin = Math.min(availMin, os.freemem()); }, 500);
+  // garde-fou : si la RAM disponible de la machine tombe sous 2 Go, on arrête le moteur (un PC à court de RAM peut se figer)
+  let lowMem = false;
+  const poll = setInterval(() => { const v = vramUsed(); if (v) vramPeak = Math.max(vramPeak, v); const fm = os.freemem(); availMin = Math.min(availMin, fm);
+    if (fm < 2 * 1024 ** 3 && !lowMem) { lowMem = true; console.error(`RAM disponible ${Math.round(fm / 1048576)} Mo : moteur arrêté`); p.kill(); } }, 500);
   const pollPriv = setInterval(() => { const m = privMib(p.pid); if (m) privPeak = Math.max(privPeak, m); }, 2000);
   const t0 = Date.now();
   try {
@@ -61,6 +64,7 @@ async function once(run) {
     const tq = Date.now();
     const r = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ messages: [{ role: 'user', content: PROMPT }], max_tokens: GEN, temperature: 0, top_k: 1, seed: 1, stream: false, chat_template_kwargs: { enable_thinking: false } }) });
+    if (lowMem) throw new Error('arrêté : RAM disponible < 2 Go');
     const j = await r.json(); const wall = (Date.now() - tq) / 1000;
     const msg = j.choices?.[0]?.message || {}; const text = (msg.reasoning_content ? `[réflexion] ${msg.reasoning_content}\n` : '') + (msg.content ?? '');
     const u = j.usage || {}; const tm = j.timings || {};

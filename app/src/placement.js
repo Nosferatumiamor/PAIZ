@@ -1,6 +1,7 @@
 // Placement des modèles : fichiers associés (mmproj, VAE, encodeurs…), retour à l'endroit d'origine, déplacement groupé.
 // Un modèle « a besoin » des fichiers rangés à côté de lui ; ce lien est mémorisé (origins.js) pour pouvoir dire « ce modèle a besoin de tel fichier ».
 import fs from 'node:fs';
+import { crossTrips, writeWarnings, TRIP_DAYS } from './wear.js';
 import path from 'node:path';
 import { getAsset, getRoot, listRoots, queryAssets } from './db.js';
 import { assertTransferSpace, startPlacementJob } from './jobs.js';
@@ -73,7 +74,7 @@ export function linksForAll(db) {
 export function moveInfo(db, assetId) {
   const a = getAsset(db, assetId); if (!a) throw new Error('Modèle inconnu.');
   const idx = buildIndex(db);
-  return { origin: originState(db, a, idx), needs: needsOf(db, a, idx) };
+  return { origin: originState(db, a, idx), needs: needsOf(db, a, idx), trips: crossTrips(db, a.id), tripDays: TRIP_DAYS };
 }
 
 // déplacements à faire pour mettre `ids` dans destRoot : chacun retourne à son adresse EXACTE d'origine si destRoot est son repo d'origine
@@ -96,9 +97,10 @@ export async function moveModel(db, { assetId, toRoot, companionIds = [] }) {
   const allowed = new Set(needs.map((n) => n.assetId).filter(Boolean));
   const ids = [assetId, ...companionIds.map(Number).filter((id) => allowed.has(id) && id !== assetId)].filter((id) => getAsset(db, id)?.root_id !== dest.id);
   if (!ids.length) throw new Error('Le modèle est déjà dans ce repo.');
-  await assertTransferSpace(db, ids, dest.id);
+  const space = await assertTransferSpace(db, ids, dest.id);
+  const warnings = await writeWarnings(db, { assetIds: [assetId], destPath: dest.path, bytes: space.needed || 0, sizeOf: (id) => getAsset(db, id)?.size_bytes || 0 });
   const job = startPlacementJob(db, { moves: planMoves(db, ids, dest), label: `Déplacement de ${a.title || a.file_name}${ids.length > 1 ? ` + ${ids.length - 1} fichier(s) associé(s)` : ''} → ${dest.name}` });
-  return { job, files: ids.length };
+  return { job, files: ids.length, warnings };
 }
 // Fusionne un dossier dans un autre : tous ses modèles partent dans le dossier cible ; si celui-ci est une écurie propre, ils y sont
 // rangés par type/famille au passage (planMoves). Même disque : renommages ; autre disque : copie vérifiée puis suppression de l'original.

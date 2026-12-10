@@ -12,6 +12,7 @@ import { assertProjectAllowed } from './guard.js';
 import { rememberOrigin } from './confs.js';
 import { startJob } from './jobs.js';
 import { rememberDownloadDir } from './partials.js';
+import { recordWrite } from './wear.js';
 import { scanPath } from './scanner.js';
 import { fullHashFile, freeSpace, safeFileName } from './util.js';
 
@@ -168,6 +169,7 @@ export function startDownload(db, { id, files, toRoot, toDir, folder }) {
         }
       }
       await fsp.rename(f.part, f.dest);
+      recordWrite(db, f.dest, st.size - (f.have || 0), 'download'); // seulement ce qui a été écrit cette fois (reprise : le début était déjà là)
       job.progress.done++;
     }
     if (root) await scanPath(db, { dir, rootId: root.id, maxDepth: 1 }).catch(() => {}); // hors écurie : pas inscrit au catalogue

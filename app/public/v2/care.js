@@ -23,6 +23,9 @@ const TILES = [
   { id: 'health', label: 'Santé des disques', go: ['care', 'care', /Santé des disques/i],
     calc: () => { const d = D.health?.disks || []; if (!D.health) return null; const bad = d.filter((x) => x.level === 'bad'); const warn = d.filter((x) => x.level === 'warn');
       return { big: bad.length ? `${bad.length} en danger` : warn.length ? `${warn.length} à surveiller` : 'En forme', sub: `${d.length} disque(s) · ${[...bad, ...warn].map((x) => x.letters?.join(', ')).filter(Boolean).join(' · ') || 'aucun signe de fatigue'}`, level: bad.length ? 'bad' : warn.length ? 'warn' : 'ok' }; } },
+  { id: 'wear', label: 'Écritures de PAIZ (usure SSD)', go: ['care', 'care', /Santé des disques/i],
+    calc: () => { const w = D.wear; if (!w) return null; const tot = (w.writes || []).reduce((n, x) => n + x.last30, 0); const full = (w.fill || []).filter((x) => x.full);
+      return { big: go(tot) + ' / 30 j', sub: (full.length ? `⚠ presque plein : ${full.map((x) => `${x.volume} ${Math.round(x.used * 100)} %`).join(', ')} · ` : '') + ((w.writes || []).filter((x) => x.last30).map((x) => `${x.volume} ${go(x.last30)}`).join(' · ') || 'rien écrit ce mois-ci') + ' · lire n\'use pas un SSD, écrire si', level: full.length ? 'warn' : tot > 2 * 1024 ** 4 ? 'warn' : 'ok', bytes: 0 }; } },
   { id: 'strays', label: 'Moteurs égarés', go: ['care', 'care', /Moteurs égarés/i],
     calc: () => { const s = D.strays?.items || []; return { big: s.length ? `${s.length}` : 'Aucun', sub: s.length ? 'des moteurs tournent sans PAIZ et prennent de la mémoire' : 'Aucun programme oublié en marche', level: s.length ? 'warn' : 'ok' }; } },
   { id: 'backup', label: 'Sauvegarde', go: ['care', 'care', /Sauvegarde/i],
@@ -60,7 +63,7 @@ function open(t) {
 }
 async function load() {
   if (painting) return; painting = true; paint();
-  const jobs = { dups: '/api/duplicates', comps: '/api/components', usage: '/api/usage/models', backup: '/api/maintenance/backup', strays: '/api/maintenance/strays', caches: '/api/maintenance/caches', health: '/api/maintenance/health', left: '/api/maintenance/leftovers' };
+  const jobs = { dups: '/api/duplicates', comps: '/api/components', usage: '/api/usage/models', backup: '/api/maintenance/backup', strays: '/api/maintenance/strays', caches: '/api/maintenance/caches', health: '/api/maintenance/health', wear: '/api/maintenance/wear', left: '/api/maintenance/leftovers' };
   await Promise.all(Object.entries(jobs).map(([k, u]) => get(u).then((d) => { D[k] = d || {}; paint(); })));
   painting = false;
 }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { getAsset, getRoot, logEvent, upsertAsset, getSetting } from './db.js';
 import { noteMove } from './origins.js';
+import { recordWrite } from './wear.js';
 import { traceAfterMove } from './ecurie.js';
 import { scanPath } from './scanner.js';
 import { listScanTargets } from './volumes.js';
@@ -447,6 +448,7 @@ async function transferOne(db, job, assetId, destRoot, mode, opts = {}) {
   // vérifiée : la copie prend son vrai nom (renommage sur le même disque, instantané)
   if (existsSync(dest)) await fail(new Error(`La destination est apparue pendant la copie : ${dest}. Rien n'a été déplacé.`));
   await fsp.rename(tmp, dest).catch(fail);
+  recordWrite(db, dest, copied, meansMove(mode) ? 'move' : 'copy');
   const check = await quickHashFile(dest, copied);
 
   if (meansMove(mode)) {

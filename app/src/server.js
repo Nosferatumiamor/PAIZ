@@ -43,6 +43,7 @@ import { ensureOpencode, ocStatus, proxyOc, createSession, sendPrompt, interrupt
 import { seedWebSearch, listMcp, saveMcp, setMcpEnabled, removeMcp, probeServer, searchRegistry, prereqs, CURATED, MCP_CATEGORIES } from './mcp.js';
 import { listConfs, saveConf, deleteConf, updateConf, loadConf } from './confs.js';
 import { checkAssets } from './contentcheck.js';
+import { writeSummary, fillLevels } from './wear.js';
 import { listGroups, createGroup, deleteGroup, updateGroup, parkGroup, recallGroup } from './groups.js';
 import { linksForAll, moveInfo, moveModel, mergeRoots } from './placement.js';
 import { setupState, markSetupDone, installOpencode, opencodeJob } from './setup.js';
@@ -465,7 +466,7 @@ export function createServer(db) {
       if (req.method === 'POST' && pathname === '/api/engine/move') {
         const b = await readBody(req);
         const r = await moveModel(db, { assetId: Number(b.assetId), toRoot: Number(b.toRoot), companionIds: Array.isArray(b.companionIds) ? b.companionIds : [] });
-        sendJson(res, 202, { ...jobSummary(r.job), files: r.files });
+        sendJson(res, 202, { ...jobSummary(r.job), files: r.files, warnings: r.warnings || [] });
         return;
       }
       // ---- configurations de modèles (save conf / load conf)
@@ -525,6 +526,7 @@ export function createServer(db) {
       if (req.method === 'POST' && pathname === '/api/shelf/restore') { const b = await readBody(req); const it = listShelf(db).find((x) => x.id === b.id); if (it) await assertTransferSpace(db, [it.assetId], it.origin.rootId); sendJson(res, 202, { ...restore(db, b.id) }); return; }
 
       // ---- entretien : santé, caches, sauvegarde ----------------------------
+      if (req.method === 'GET' && pathname === '/api/maintenance/wear') { sendJson(res, 200, { writes: writeSummary(db), fill: await fillLevels(listRoots(db).map((r) => r.path)) }); return; }
       if (req.method === 'GET' && pathname === '/api/maintenance/health') { sendJson(res, 200, await diskHealth()); return; }
       if (req.method === 'GET' && pathname === '/api/maintenance/caches') { sendJson(res, 200, { caches: await scanCaches() }); return; }
       if (req.method === 'POST' && pathname === '/api/maintenance/caches/flush') {

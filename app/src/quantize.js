@@ -8,6 +8,7 @@ import { scanPath } from './scanner.js';
 import { engineConfig } from './engine.js';
 import { registerChild } from './orphans.js';
 import { recordDerived } from './usage.js';
+import { recordWrite } from './wear.js';
 
 // bits par poids (ordre de grandeur) ; sert à classer et à estimer la taille du résultat
 const BITS = { F32: 32, F16: 16, BF16: 16, Q8_0: 8.5, Q6_K: 6.6, Q5_K_M: 5.7, Q5_K_S: 5.5, Q5_1: 6, Q5_0: 5.5, Q4_K_M: 4.9, Q4_K_S: 4.6, Q4_1: 5, Q4_0: 4.5, IQ4_XS: 4.3, IQ4_NL: 4.5, Q3_K_L: 4.3, Q3_K_M: 3.9, Q3_K_S: 3.5, IQ3_M: 3.7, IQ3_S: 3.4, IQ3_XXS: 3.1, Q2_K: 2.6, IQ2_M: 2.7, IQ2_S: 2.5, IQ2_XS: 2.3, IQ2_XXS: 2.1 };
@@ -77,6 +78,7 @@ export async function startQuantize(db, assetId, target) {
         fs.renameSync(tmp, out);
         await scanPath(db, { dir: out, rootId: asset.root_id ?? undefined, minBytes: 1 });
         recordDerived(db, out, { from: asset.file_name, quant: target });
+        try { recordWrite(db, out, fs.statSync(out).size, 'quantize'); } catch { /* compteur seulement */ }
         const n = getAssetByPath(db, out);
         if (n) { quantState.doneAssetId = n.id; setSetting(db, FKEY, JSON.stringify([...new Set([...freshIds(db), n.id])])); }
         quantState.pct = 100; quantState.step = 'terminé';

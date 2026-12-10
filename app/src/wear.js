@@ -8,7 +8,11 @@ import { freeSpace, volumeOf } from './util.js';
 
 const KEY = 'wear.writes';             // { "C:": { "2026-12-10": { download: n, move: n, copy: n, quantize: n } } }
 const KEEP_DAYS = 400;
-export const FULL_RATIO = 0.9;          // au-delà : avertissement « disque presque plein »
+// Place libre minimale à garder, en Go et non en pourcentage (88 % d'un disque de 2 To laisse 240 Go, largement assez) :
+// 5 % de la taille du disque, mais au moins 20 Go et au plus 50 Go. En dessous, le SSD a moins de place pour répartir
+// ses écritures et son cache rapide rétrécit : il s'use plus vite et ralentit.
+const GB = 1024 ** 3;
+export const minFree = (total) => Math.min(50 * GB, Math.max(20 * GB, 0.05 * total));
 export const TRIP_DAYS = 14;            // fenêtre des allers-retours
 export const TRIP_WARN = 2;             // à partir de 2 trajets entre disques dans la fenêtre
 
@@ -61,8 +65,8 @@ export async function writeWarnings(db, { assetIds = [], destPath, bytes = 0, si
   }
   const sp = await freeSpace(destPath);
   if (sp?.total) {
-    const after = 1 - (sp.free - bytes) / sp.total;
-    if (after >= FULL_RATIO) out.push({ kind: 'full', ratio: after, message: `Après ce transfert, ${vol(destPath)} sera rempli à ${Math.round(after * 100)} %. Un SSD presque plein s'use plus vite (il réécrit davantage en interne) et ralentit : garde au moins 10 % libres.` });
+    const left = sp.free - bytes; const keep = minFree(sp.total);
+    if (left < keep) out.push({ kind: 'full', freeAfter: left, keep, message: `Après ce transfert, il ne restera que ${humanGo(Math.max(0, left))} libres sur ${vol(destPath)}. Un SSD presque plein s'use plus vite (il a moins de place pour répartir ses écritures) et ralentit : garde au moins ${humanGo(keep)} libres sur ce disque.` });
   }
   return out;
 }
@@ -74,7 +78,7 @@ export async function fillLevels(paths) {
     const v = vol(p); if (seen.has(v)) continue;
     const sp = await freeSpace(p); if (!sp?.total) continue;
     const used = 1 - sp.free / sp.total;
-    seen.set(v, { volume: v, free: sp.free, total: sp.total, used, full: used >= FULL_RATIO });
+    seen.set(v, { volume: v, free: sp.free, total: sp.total, used, keep: minFree(sp.total), full: sp.free < minFree(sp.total) });
   }
   return [...seen.values()];
 }

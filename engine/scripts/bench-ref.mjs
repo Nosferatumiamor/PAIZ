@@ -73,7 +73,7 @@ async function once(run) {
       loadS: +loadS.toFixed(1), promptTok, genTok, promptTps: tm.prompt_ms ? +(promptTok / (tm.prompt_ms / 1000)).toFixed(1) : null,
       genTps: tm.predicted_ms ? +(genTok / (tm.predicted_ms / 1000)).toFixed(2) : null, wallS: +wall.toFixed(1),
       vramDeltaMib: vram0 != null ? vramPeak - vram0 : null, privPeakMib: privPeak, ramDropMib: Math.round((avail0 - availMin) / 1048576), textSha: crypto.createHash('sha256').update(text).digest('hex').slice(0, 16),
-      textHead: text.slice(0, 120) };
+      draftN: tm.draft_n, draftOk: tm.draft_n_accepted, textHead: text.slice(0, 120) };
   } finally {
     clearInterval(poll); clearInterval(pollPriv);
     if (ENGINE !== 'up') try { await fetch(`http://127.0.0.1:${PORT}/api/stop`, { method: 'POST' }); } catch { /* déjà arrêté */ }

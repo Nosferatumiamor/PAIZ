@@ -9,6 +9,7 @@ import os from 'node:os';
 import { execFile } from 'node:child_process';
 import { DATA_DIR } from './config.js';
 import { PROFILES } from './engine.js';
+import { isOfficial, engineReady } from './engine.js';
 import { engineConfig, engineHealth, ensureSlots, restoreSlots, mainAssetId, mainLoading, auxCurrent, auxPort, startAux, stopAux } from './engine.js';
 import { getAsset } from './db.js';
 import { relayStatus } from './proxy.js';
@@ -23,7 +24,11 @@ function vramFreeMb() {
 }
 let probe = async () => ({ ramMb: Math.round(os.freemem() / 1048576), vramMb: await vramFreeMb() });
 export function _setProbe(fn) { probe = fn; }
-async function jobCall(port, id, what) { try { const r = await fetch(`http://127.0.0.1:${port}/api/jobs/${id}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) }); return r.ok; } catch { return false; } }
+// Moteur llama.cpp officiel (pas de travaux reprenables côté moteur) : pause = la requête est coupée (le texte écrit est gardé),
+// reprise = elle est renvoyée avec ce texte en début de réponse (prefill), le moteur continue juste après. Tenu ici, par tâche en cours.
+const offCtl = new Map();
+async function jobCall(port, id, what) { if (offCtl.has(id)) return offCtl.get(id)[what](); return wsJobCall(port, id, what); }
+async function wsJobCall(port, id, what) { try { const r = await fetch(`http://127.0.0.1:${port}/api/jobs/${id}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(5000) }); return r.ok; } catch { return false; } }
 const FILE = () => path.join(DATA_DIR, 'tasks.json');
 const MAX_KEEP = 60;          // tâches terminées gardées
 const MAX_TEXT = 400_000;     // caractères gardés par tâche
@@ -169,24 +174,50 @@ async function runOne(db, t, portOverride) {
   }, LIMITS.pollMs);
   try {
     if (agent) await agentRun(db, t, ac, rid); else {
-    const r = await fetch(`http://127.0.0.1:${cfg.port}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([ac.signal, AbortSignal.timeout(6 * 3600 * 1000)]),
-      body: JSON.stringify({ model: 'local', messages: [{ role: 'user', content: t.spec }], max_tokens: t.maxTokens || 60000, temperature: 0.4, ws_job: jobId, stream: true, stream_options: { include_usage: true } }) });
-    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d?.error?.message || d?.error || `Moteur : HTTP ${r.status}`); }
+    // moteur officiel : la tâche est reprenable ici (pause, redémarrage éclair, moteur relancé) ; notre moteur : par ses travaux (ws_job)
+    const off = isOfficial() && cfg.port === engineConfig(db).port;
+    const maxTok = t.maxTokens || 60000; let base = 0; let sawDone = false; let att = null; let waitPause = null;
+    if (off) offCtl.set(jobId, {
+      pause: () => { if (paused) return true; paused = true; try { att?.abort(); } catch { /* déjà coupé */ } return true; },
+      resume: () => { paused = false; waitPause?.(); return true; },
+    });
+    const t00 = Date.now();
+    for (;;) {
+    att = new AbortController(); base = t.outTok || 0; let attFirst = 0; // vitesse d'écriture : mesurée depuis la dernière reprise (pauses exclues)
+    const messages = [{ role: 'user', content: t.spec }]; if (off && t.text) messages.push({ role: 'assistant', content: t.text });
+    let r;
+    try {
+      r = await fetch(`http://127.0.0.1:${cfg.port}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([ac.signal, att.signal, AbortSignal.timeout(6 * 3600 * 1000)]),
+        body: JSON.stringify({ model: 'local', messages, max_tokens: off ? Math.max(1, maxTok - base) : maxTok, temperature: 0.4, ...(off ? {} : { ws_job: jobId }), stream: true, stream_options: { include_usage: true } }) });
+    } catch (e) { if (!off || ac.signal.aborted || t.rid !== rid) throw e; r = null; }
+    if (r && !r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d?.error?.message || d?.error || `Moteur : HTTP ${r.status}`); }
+    try {
     const dec = new TextDecoder(); let buf = '';
-    for await (const chunk of r.body) {
+    if (r) for await (const chunk of r.body) {
       buf += dec.decode(chunk, { stream: true });
       let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
         if (!line.startsWith('data:')) continue;
-        const data = line.slice(5).trim(); if (data === '[DONE]') continue;
+        const data = line.slice(5).trim(); if (data === '[DONE]') { sawDone = true; continue; }
         let j; try { j = JSON.parse(data); } catch { continue; }
-        if (j.usage?.completion_tokens) t.outTok = j.usage.completion_tokens;
+        if (j.usage?.completion_tokens) t.outTok = base + j.usage.completion_tokens;
         if (j.choices?.[0]?.finish_reason === 'length') t.truncated = true;
         if (t.rid !== rid) return;
         const d = j.choices?.[0]?.delta?.content;
-        if (d) { if (!first) first = Date.now(); if (t.text.length < MAX_TEXT) t.text += d; if (!j.usage) t.outTok++; if (first && Date.now() > first + 2000) t.tps = +(t.outTok / ((Date.now() - first) / 1000)).toFixed(2); save(); }
+        if (d) { if (!first) first = Date.now(); if (!attFirst) attFirst = Date.now(); if (t.text.length < MAX_TEXT) t.text += d; if (!j.usage) t.outTok++; if (Date.now() > attFirst + 2000) t.tps = +((t.outTok - base) / ((Date.now() - attFirst) / 1000)).toFixed(2); save(); }
       }
+    }
+    } catch (e) { if (!off || ac.signal.aborted || t.rid !== rid) throw e; }
+    if (!off || sawDone || ac.signal.aborted || t.rid !== rid) break;
+    // coupée (pause, moteur redémarré ou relancé) : attente de la reprise et du moteur, puis la même requête avec le texte déjà écrit
+    for (;;) {
+      if (ac.signal.aborted || t.rid !== rid) return;
+      if (Date.now() - t00 > 6 * 3600e3) throw new Error('Délai dépassé (6 h).');
+      if (!paused && isOfficial() && engineReady()) break;
+      await new Promise((res) => { waitPause = res; setTimeout(res, 1000); });
+    }
+    t.status = 'running'; if (!t.manual) t.note = ''; save(true);
     }
     }
     if (t.rid === rid && (t.status === 'running' || t.status === 'paused')) {
@@ -207,7 +238,7 @@ async function runOne(db, t, portOverride) {
     }
   } catch (e) {
     if (t.rid !== rid || t.status === 'cancelled') { /* arrêt voulu */ } else { t.status = 'failed'; t.error = String(e.message || e).slice(0, 300); t.endedAt = Date.now(); }
-  } finally { clearInterval(guard); if (t.rid === rid) running = null; save(true); }
+  } finally { clearInterval(guard); offCtl.delete(jobId); if (t.rid === rid) running = null; save(true); }
 }
 
 let stepping = false; let idleSince = 0;

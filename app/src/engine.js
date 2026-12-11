@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import { getSetting, setSetting } from './db.js';
 import { registerChild } from './orphans.js';
 import { warmEngine } from './warm.js';
-import { isStockModel, stockConfig, stockArgs, stockPlan, stockMissingMessage, killTree, backendChoice, officialArgs, officialPlan, OFFICIAL_ENV, ramGuardMib, officialConfig, OFFICIAL_GEARS } from './stockengine.js';
+import { isStockModel, stockConfig, stockArgs, stockPlan, stockMissingMessage, killTree, backendChoice, officialArgs, officialPlan, OFFICIAL_ENV, ramGuardMib, officialConfig, OFFICIAL_GEARS, officialRamTier } from './stockengine.js';
 import { slotDirFor, saveSlots, restoreSlots as restoreSlotFiles, busySlots, cacheRamMib, slotSaveMib, pruneSlotDirs } from './slotstate.js';
 
 // mêmes profils que scripts/run-npc-server.ps1 du dépôt WeightStream
@@ -391,12 +391,16 @@ async function startStock(db, { asset, profile, ctx, slots, official = false }) 
     if (fs.existsSync(sc.capExe)) { exe = sc.capExe; full = ['--max-mib', String(plan.capMib), '--', sc.exe, ...args]; }
     else pushLog('[paiz] ws_run_capped introuvable : le plafond de RAM n’est pas appliqué.');
   }
-  proc = spawn(exe, full, { cwd: sc.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: official ? { ...process.env, ...OFFICIAL_ENV } : process.env });
+  const vcache = official ? (OFFICIAL_GEARS[gear] || plan.cacheMib) : 0;
+  const tier = official ? officialRamTier(db, prof, vcache, undefined, (() => { try { return Math.round(fs.statSync(asset.abs_path).size / 1048576); } catch { return 0; } })()) : { mib: 0, env: {} };
+  if (tier.mib) pushLog(`[paiz] étage RAM : ${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go${tier.exclusive ? ' (exclusif)' : ''}, rendu à la machine sous 3 Go de RAM libre.`);
+  proc = spawn(exe, full, { cwd: sc.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: official ? { ...process.env, ...OFFICIAL_ENV, ...tier.env } : process.env });
   registerChild('moteur', proc, exe);
   guardRam(db, proc);
   proc.stdout.on('data', pushLog); proc.stderr.on('data', pushLog);
   proc.on('exit', () => { proc = null; current = null; });
-  current = { assetId: asset.id, path: asset.abs_path, profile: prof, backend: 'stock', official, gear, slotDir, ctx: Number(ctx || cfg.ctx), tier: plan.tier, tierLabel: gear ? `cache d'experts ${(OFFICIAL_GEARS[gear] / 1024).toFixed(1).replace('.', ',')} Go en VRAM (vitesse ${gear}), lecture directe du disque` : plan.label, slots: Number(slots || cfg.slots), port: cfg.port, startedAt: new Date().toISOString(), loadedAt: null };
+  current = { assetId: asset.id, path: asset.abs_path, profile: prof, backend: 'stock', official, gear, slotDir, ramTierMib: tier.mib, ctx: Number(ctx || cfg.ctx), tier: plan.tier, tierLabel: gear ? `cache d'experts ${(OFFICIAL_GEARS[gear] / 1024).toFixed(1).replace('.', ',')} Go en VRAM (vitesse ${gear}), lecture directe du disque` : plan.label, slots: Number(slots || cfg.slots), port: cfg.port, startedAt: new Date().toISOString(), loadedAt: null };
+  if (tier.mib) current.tierLabel += ` + étage RAM ${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go${tier.exclusive ? ' exclusif' : ''}`;
   setSetting(db, 'engine.profile', prof);
   try { logUse(db, asset, official ? 'PAIZ · moteur llama.cpp' : 'PAIZ · moteur secondaire', `profil ${prof} (${plan.label})`); } catch { /* suivi sans effet sur le lancement */ }
   setSetting(db, 'work.lastAsset', asset.id);

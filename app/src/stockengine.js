@@ -1,3 +1,4 @@
+import os from 'node:os';
 // Moteur llama.cpp officiel récent (llama-server). Depuis le 11/12/2026 c'est le moteur PAR DÉFAUT de PAIZ (réglage engine.backend :
 // « officiel », ou « weightstream » pour revenir à notre moteur ws_npc_server). Mesures (engine/Docs/BOOST_2026-12.md, Gemma 4 26B,
 // RTX 3060, machine chargée) : en lecture directe du disque (`-lm mmap` + LLAMA_MOE_CACHE_DIRECT_IO=1) il prend aussi peu de RAM que
@@ -83,6 +84,22 @@ export const officialPlan = (profile) => {
 // Lecture directe des experts (pas de projection du fichier en RAM, pas d'épinglage) : obligatoire, voir plus haut.
 // LLAMA_NO_PREFETCH : notre ajout à llama.cpp (sans effet sur un llama.cpp non modifié) : pas de préchargement du fichier entier au démarrage.
 export const OFFICIAL_ENV = { LLAMA_MOE_CACHE_DIRECT_IO: '1', LLAMA_NO_PREFETCH: '1' };
+// Étage RAM du cache d'experts (notre patch de llama.cpp, Docs/BOOST_2026-12.md §10) : les experts déjà lus restent en RAM, dans une
+// limite fixe ; sous le plancher de RAM libre de la machine (3 Go) l'étage rend de la place tout seul. Taille par mode, bornée par la RAM
+// libre au lancement. Exclusif (pas de doublon VRAM/RAM) pour les modèles bien plus gros que VRAM + RAM : mesuré meilleur sur Qwen 48 Go, moins bon sur Gemma.
+export const RAM_TIER_FLOOR_MIB = 3072;
+const TIER_MAX = { eco: 0, cpu: 0, discret: 0, leger: 1500, normal: 3000, extralight: 4000, dialogue: 8000, vif: 8000, ram8: 8000,
+  confort: 10000, partage: 8000, paliers: 12000, tache: 12000, fond: 16000, rapide: 16000 };
+export function officialRamTier(db, profile, cacheMib, freeMib = Math.round(os.freemem() / 1048576), modelMib = 0) {
+  const set = getSetting(db, 'engine.ramTierMib', 'auto');
+  let mib = set === 'auto' || set == null ? (TIER_MAX[profile] ?? 4000) : Math.max(0, Number(set) || 0);
+  // le moteur lui-même prend ≈ 3,5 Go ; on laisse le plancher + 1 Go de marge à la machine
+  mib = Math.max(0, Math.min(mib, Math.floor((freeMib - 3500 - RAM_TIER_FLOOR_MIB - 1024) / 500) * 500));
+  if (mib < 500) return { mib: 0, exclusive: false, env: {} };
+  // exclusif seulement pour un modèle bien plus gros que VRAM + RAM réunies (Qwen 48 Go : gagnant ; Gemma 16 Go : l'inclusif gagne)
+  const exclusive = mib > cacheMib && modelMib > 2 * (mib + cacheMib);
+  return { mib, exclusive, env: { LLAMA_MOE_RAM_MIB: String(mib), LLAMA_MOE_RAM_EXCLUSIVE: exclusive ? '1' : '0', LLAMA_MOE_RAM_FLOOR_MIB: String(RAM_TIER_FLOOR_MIB) } };
+}
 // Vitesse (1 à 6) sur ce moteur : taille du cache d'experts en VRAM, appliquée par un redémarrage éclair (conversations gardées, voir slotstate.js).
 export const OFFICIAL_GEARS = { 1: 512, 2: 1500, 3: 2500, 4: 4000, 5: 5000, 6: 7000 };
 export function officialArgs(db, { model, port, ctx, slots, profile, gear = 0, slotDir = null, cacheRam = 1024 }) {

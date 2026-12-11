@@ -1,0 +1,24 @@
+diff --git a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+index ca75d583..8414876f 100644
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -10,6 +10,7 @@
+ #include <array>
+ #include <cinttypes>
+ #include <cstdint>
++#include <cstdlib>
+ #include <cstring>
+ #include <future>
+ #include <regex>
+@@ -1607,7 +1608,10 @@ void llama_model_loader::init_mappings(bool prefetch, llama_mlocks * mlock_mmaps
+                 }
+             }
+ 
+-            const size_t prefetch_size = prefetch && use_mmap ? -1 : 0;
++            // PAIZ : LLAMA_NO_PREFETCH=1 ne précharge pas tout le fichier (Windows : PrefetchVirtualMemory du modèle entier, soit
++            // ~16 Go de RAM disponible en moins pendant le chargement de Gemma 26B alors que ses experts sont lus en direct ensuite).
++            static const bool no_prefetch = [] { const char * e = getenv("LLAMA_NO_PREFETCH"); return e && atoi(e) != 0; }();
++            const size_t prefetch_size = prefetch && use_mmap && !no_prefetch ? -1 : 0;
+ 
+             std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
+                     lazy.for_file(idx));

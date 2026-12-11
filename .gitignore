@@ -47,6 +47,8 @@ engine/Docs/private/
 
 # Second moteur (llama.cpp récent, binaires téléchargés par engine/scripts/fetch-stock-llama.ps1)
 engine/stock-llama/
+# Moteur par défaut : notre compilation de llama.cpp officiel (scripts/build-llama-official.ps1)
+engine/llama-official/
 
 # notes de conception internes (gardées en local, pas publiées)
 app/docs/MEMORY_DESIGN.md

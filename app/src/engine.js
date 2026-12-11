@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import { getSetting, setSetting } from './db.js';
 import { registerChild } from './orphans.js';
 import { warmEngine } from './warm.js';
-import { isStockModel, stockConfig, stockArgs, stockPlan, stockMissingMessage, killTree } from './stockengine.js';
+import { isStockModel, stockConfig, stockArgs, stockPlan, stockMissingMessage, killTree, backendChoice, officialArgs, officialPlan, OFFICIAL_ENV, ramGuardMib, officialConfig } from './stockengine.js';
 
 // mêmes profils que scripts/run-npc-server.ps1 du dépôt WeightStream
 export const PROFILES = {
@@ -142,6 +142,22 @@ export function engineConfig(db) {
 let proc = null;
 let current = null; // { assetId, path, profile, port, startedAt }
 let lastLog = [];
+// Garde-fou : si la RAM disponible de la machine passe sous le seuil (2 Go par défaut), le moteur est arrêté avant que Windows ne se
+// fige (vu le 10/12/2026 : llama.cpp avec ses réglages par défaut + une grosse copie de fichier = PC planté).
+export const guardState = { tripped: false, at: null, freeMib: null };
+function guardRam(db, p) {
+  const lim = ramGuardMib(db); if (!lim) return;
+  const t = setInterval(() => {
+    if (p.exitCode !== null) { clearInterval(t); return; }
+    const free = Math.round(os.freemem() / 1048576);
+    if (free < lim) {
+      clearInterval(t); Object.assign(guardState, { tripped: true, at: new Date().toISOString(), freeMib: free });
+      pushLog(`[paiz] GARDE-FOU : plus que ${free} Mo de RAM disponible sur la machine, moteur arrêté pour ne pas la figer. Choisis un mode plus sobre ou ferme des programmes.`);
+      killTree(p);
+    }
+  }, 1000);
+  t.unref?.();
+}
 
 function pushLog(buf) {
   for (const l of String(buf).split(/\r?\n/)) if (l.trim()) lastLog.push(l);
@@ -184,6 +200,8 @@ export async function engineStatus(db) {
     grid: MODE_GRID,
     extralight: { ...variantState },
     lossy: !!current && isLossyFile(current.path),
+    backend: backendChoice(db),
+    guard: { ...guardState, limitMib: ramGuardMib(db) },
     log: lastLog.slice(-30),
   };
 }
@@ -267,6 +285,11 @@ export async function startEngine(db, { asset, profile, ctx, slots }) {
   if (!fs.existsSync(asset.abs_path)) throw new Error(`Fichier absent : ${asset.abs_path}`);
   // architecture que notre moteur ne connaît pas (Inkling 2...) : second moteur, llama.cpp récent ; les autres modèles ne changent pas
   if (await isStockModel(db, asset.abs_path)) return startStock(db, { asset, profile, ctx, slots });
+  // moteur par défaut : llama.cpp officiel, en lecture directe ; notre moteur si le réglage engine.backend le demande (ou si l'officiel manque)
+  if (backendChoice(db) === 'officiel') {
+    if (fs.existsSync(officialConfig(db).exe)) return startStock(db, { asset, profile, ctx, slots, official: true });
+    pushLog('[paiz] moteur llama.cpp officiel introuvable : notre moteur prend le relais.');
+  }
   if (!fs.existsSync(cfg.exe)) throw new Error(`ws_npc_server introuvable : ${cfg.exe} (build : scripts\\build-ws-tools.ps1 dans WeightStream, ou réglage engine.exe)`);
   // un modèle allégé (Q3 / Q2) est un modèle extra-light : c'est son seul mode ; les autres modèles n'ont pas ce mode
   const lossy = isLossyFile(asset.abs_path);
@@ -283,6 +306,7 @@ export async function startEngine(db, { asset, profile, ctx, slots }) {
   if (cfg.extraArgs) args.push(...String(cfg.extraArgs).split(/\s+/).filter(Boolean));
   proc = spawn(cfg.exe, args, { cwd: path.dirname(cfg.exe), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   registerChild('moteur', proc, cfg.exe);
+  guardRam(db, proc);
   proc.stdout.on('data', pushLog);
   proc.stderr.on('data', pushLog);
   proc.on('exit', () => { proc = null; current = null; });
@@ -323,30 +347,34 @@ export async function startEngine(db, { asset, profile, ctx, slots }) {
 }
 
 // Second moteur (llama.cpp récent) : un seul serveur, le modèle se charge au démarrage (pas de /api/resume ni de préchauffage WeightStream).
-async function startStock(db, { asset, profile, ctx, slots }) {
-  const cfg = engineConfig(db); const sc = stockConfig(db);
+async function startStock(db, { asset, profile, ctx, slots, official = false }) {
+  const cfg = engineConfig(db); const sc = official ? officialConfig(db) : stockConfig(db);
   if (!fs.existsSync(sc.exe)) throw new Error(stockMissingMessage(sc));
-  const prof = PROFILES[profile || cfg.profile] && !LOSSY_PROFILES[profile || cfg.profile] ? (profile || cfg.profile) : 'normal';
-  const plan = stockPlan(prof);
+  let prof = PROFILES[profile || cfg.profile] && !LOSSY_PROFILES[profile || cfg.profile] ? (profile || cfg.profile) : 'normal';
+  if (official && isLossyFile(asset.abs_path)) prof = 'extralight'; // version allégée : son seul mode, comme sur notre moteur
+  const plan = official ? officialPlan(prof) : stockPlan(prof);
   await stopEngine();
   lastLog = [];
-  const args = stockArgs(db, { model: asset.abs_path, port: cfg.port, ctx: ctx || cfg.ctx, slots: slots || cfg.slots });
+  Object.assign(guardState, { tripped: false, at: null, freeMib: null });
+  const args = official ? officialArgs(db, { model: asset.abs_path, port: cfg.port, ctx: ctx || cfg.ctx, slots: slots || cfg.slots, profile: prof })
+    : stockArgs(db, { model: asset.abs_path, port: cfg.port, ctx: ctx || cfg.ctx, slots: slots || cfg.slots });
   if (cfg.extraArgs) args.push(...String(cfg.extraArgs).split(/\s+/).filter(Boolean));
   let exe = sc.exe; let full = args;
   if (plan.capMib > 0) {
     if (fs.existsSync(sc.capExe)) { exe = sc.capExe; full = ['--max-mib', String(plan.capMib), '--', sc.exe, ...args]; }
     else pushLog('[paiz] ws_run_capped introuvable : le plafond de RAM n’est pas appliqué.');
   }
-  proc = spawn(exe, full, { cwd: sc.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  proc = spawn(exe, full, { cwd: sc.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: official ? { ...process.env, ...OFFICIAL_ENV } : process.env });
   registerChild('moteur', proc, exe);
+  guardRam(db, proc);
   proc.stdout.on('data', pushLog); proc.stderr.on('data', pushLog);
   proc.on('exit', () => { proc = null; current = null; });
-  current = { assetId: asset.id, path: asset.abs_path, profile: prof, backend: 'stock', tier: plan.tier, tierLabel: plan.label, slots: Number(slots || cfg.slots), port: cfg.port, startedAt: new Date().toISOString(), loadedAt: null };
+  current = { assetId: asset.id, path: asset.abs_path, profile: prof, backend: 'stock', official, tier: plan.tier, tierLabel: plan.label, slots: Number(slots || cfg.slots), port: cfg.port, startedAt: new Date().toISOString(), loadedAt: null };
   setSetting(db, 'engine.profile', prof);
-  try { logUse(db, asset, 'PAIZ · moteur secondaire', `profil ${prof} (${plan.label})`); } catch { /* suivi sans effet sur le lancement */ }
+  try { logUse(db, asset, official ? 'PAIZ · moteur llama.cpp' : 'PAIZ · moteur secondaire', `profil ${prof} (${plan.label})`); } catch { /* suivi sans effet sur le lancement */ }
   setSetting(db, 'work.lastAsset', asset.id);
   const cur = current; const mine = proc;
-  pushLog(`[paiz] moteur secondaire (llama.cpp récent) : ${plan.label}, VRAM basse.`);
+  pushLog(official ? `[paiz] moteur llama.cpp officiel : ${plan.label}.` : `[paiz] moteur secondaire (llama.cpp récent) : ${plan.label}, VRAM basse.`);
   (async () => {
     for (let i = 0; i < 1200 && proc === mine; i++) { if (await engineHealth(cfg)) break; await new Promise((r) => setTimeout(r, 500)); }
     if (proc !== mine || current !== cur) return;
@@ -372,7 +400,7 @@ export async function setEngineGear(db, gear) {
   const g = Math.max(0, Math.min(6, Math.round(Number(gear) || 0)));
   setSetting(db, 'work.gear', g);
   const cfg = engineConfig(db);
-  if (await engineHealth(cfg)) { try { await enginePost(cfg.port, '/api/resources', { gear: g }); } catch (e) { throw new Error(`Le moteur a refusé la vitesse : ${e.message}`); } }
+  if (current?.backend !== 'stock' && await engineHealth(cfg)) { try { await enginePost(cfg.port, '/api/resources', { gear: g }); } catch (e) { throw new Error(`Le moteur a refusé la vitesse : ${e.message}`); } }
   return g;
 }
 
@@ -532,7 +560,7 @@ export async function connectOpencode(db) {
 // ---------------------------------------------------------------------------
 export function getEngineSettings(db) {
   const c = engineConfig(db);
-  return { dir: c.dir, exe: c.exe, port: c.port, ctx: c.ctx, slots: c.slots, profile: c.profile, kvType: c.kvType, extraArgs: c.extraArgs, toolMode: getSetting(db, 'engine.toolMode', 'auto'), autoload: autoOn(db) };
+  return { dir: c.dir, exe: c.exe, port: c.port, ctx: c.ctx, slots: c.slots, profile: c.profile, kvType: c.kvType, extraArgs: c.extraArgs, toolMode: getSetting(db, 'engine.toolMode', 'auto'), autoload: autoOn(db), backend: backendChoice(db), ramGuardMib: ramGuardMib(db) };
 }
 
 export function setEngineSettings(db, b) {
@@ -544,6 +572,8 @@ export function setEngineSettings(db, b) {
   if (b.kvType != null) { if (!['', 'f16', 'q8_0', 'q4_0'].includes(b.kvType)) throw new Error('Type de KV inconnu.'); setSetting(db, 'engine.kvType', b.kvType); }
   if (b.toolMode != null) { if (!['auto', 'focus', 'all'].includes(b.toolMode)) throw new Error('Mode outils inconnu.'); setSetting(db, 'engine.toolMode', b.toolMode); }
   if (b.autoload != null) setSetting(db, 'engine.autoload', b.autoload === true || b.autoload === 'true' ? 1 : 0);
+  if (b.backend != null) { if (!['officiel', 'weightstream'].includes(b.backend)) throw new Error('Moteur inconnu.'); setSetting(db, 'engine.backend', b.backend); }
+  if (b.ramGuardMib != null) setSetting(db, 'engine.ramGuardMib', num(b.ramGuardMib, 0, 65536));
   if (b.extraArgs != null) setSetting(db, 'engine.extraArgs', String(b.extraArgs).slice(0, 500));
   if (b.exe != null && String(b.exe).trim()) setSetting(db, 'engine.exe', String(b.exe).trim());
   if (b.dir != null && String(b.dir).trim()) setSetting(db, 'engine.dir', String(b.dir).trim());

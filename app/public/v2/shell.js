@@ -183,6 +183,11 @@ async function paintEngineSettings() {
     el.innerHTML = `<div class="v2-form">
       <section class="v2-fsec"><h2>Au démarrage</h2>
         <label class="v2-check"><input type="checkbox" id="e-auto" ${ES.autoload ? 'checked' : ''}> Lancer le dernier modèle utilisé quand PAIZ s’ouvre</label></section>
+      <section class="v2-fsec"><h2>Moteur</h2>
+        <div class="v2-lbl">Moteur des modèles <button class="v2-q" data-tip="llama.cpp officiel (récent, avec nos réglages sobres) est le plus rapide pour la même mémoire. Notre moteur WeightStream garde la reprise d’une réponse coupée et les fils endormis des personnages.">?</button></div>
+        ${seg('backend', [['officiel', 'llama.cpp officiel'], ['weightstream', 'WeightStream']])}
+        <div class="v2-lbl">Garde-fou de mémoire <button class="v2-q" data-tip="Si la mémoire libre de l’ordinateur descend sous ce seuil, PAIZ arrête le modèle avant que la machine ne se fige.">?</button></div>
+        ${seg('ramGuardMib', [[2048, '2 Go'], [4096, '4 Go'], [0, 'Désactivé']])}</section>
       <section class="v2-fsec"><h2>Mémoire de conversation</h2>
         <div class="v2-lbl">Longueur retenue (en jetons) <button class="v2-q" data-tip="Combien de texte le modèle garde en tête pendant une conversation. Plus c’est long, plus il faut de mémoire. 16 000 convient aux agents de code.">?</button></div>
         ${seg('ctx', ctxList)}
@@ -204,7 +209,7 @@ async function paintEngineSettings() {
     $('#e-auto').onchange = (e) => { ES.autoload = e.target.checked; };
     $('#e-save').onclick = async () => {
       try {
-        await call('/api/engine/settings', 'POST', { profile: $('#e-profile').value, ctx: ES.ctx, slots: ES.slots, kvType: ES.kvType, toolMode: ES.toolMode, port: $('#e-port').value, extraArgs: $('#e-extra').value, exe: $('#e-exe').value, dir: $('#e-dir').value, autoload: ES.autoload });
+        await call('/api/engine/settings', 'POST', { profile: $('#e-profile').value, ctx: ES.ctx, slots: ES.slots, kvType: ES.kvType, toolMode: ES.toolMode, backend: ES.backend, ramGuardMib: ES.ramGuardMib, port: $('#e-port').value, extraArgs: $('#e-extra').value, exe: $('#e-exe').value, dir: $('#e-dir').value, autoload: ES.autoload });
         say('Réglages du moteur enregistrés.'); poll();
       } catch (er) { say(er.message, 'error'); }
     };

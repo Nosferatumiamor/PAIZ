@@ -1,6 +1,10 @@
-// Second moteur : llama.cpp « standard » récent (llama-server), pour les modèles que notre moteur WeightStream ne connaît pas encore.
-// Notre moteur reste le moteur par défaut (Gemma, Qwen... et leurs réglages ne changent pas) ; ce second moteur ne prend en charge que les
-// architectures listées ci-dessous (Inkling 2 : `inkling2_loop`, absente du llama.cpp que nous avons patché).
+// Moteur llama.cpp officiel récent (llama-server). Depuis le 11/12/2026 c'est le moteur PAR DÉFAUT de PAIZ (réglage engine.backend :
+// « officiel », ou « weightstream » pour revenir à notre moteur ws_npc_server). Mesures (engine/Docs/BOOST_2026-12.md, Gemma 4 26B,
+// RTX 3060, machine chargée) : en lecture directe du disque (`-lm mmap` + LLAMA_MOE_CACHE_DIRECT_IO=1) il prend aussi peu de RAM que
+// notre moteur (3-4 Go), génère aussi vite ou plus vite, avec 2-3 Go de VRAM de moins. JAMAIS avec ses réglages par défaut sous
+// Windows : il épingle alors en RAM jusqu'à la moitié de la mémoire (machine à 1,8 Go libres, probable cause d'un plantage du PC).
+// Ce que seul notre moteur fait encore (reprise d'une génération coupée `ws_job`, fils endormis des PNJ, vitesse réglable à chaud) :
+// réglage engine.backend=weightstream. Inkling 2 (`inkling2_loop`) garde ses réglages mesurés à part (ci-dessous).
 // Réglages mesurés le 25/11/2026 sur Inkling 2 Mini (Q4, 16,6 Go ; RTX 3060 12 Go ; 32 Go de RAM ; modèle sur NVMe) :
 //  - `--cpu-moe` : les experts (97 % du modèle) restent en RAM, mappés depuis le SSD (pages récupérables par Windows) ;
 //  - `--no-op-offload` : sans lui, llama.cpp réserve ≈ 7 Go de VRAM de calcul pour envoyer les experts au GPU ; avec, la VRAM tombe de
@@ -16,7 +20,7 @@ import { getSetting } from './db.js';
 import { findEngineDir } from './enginedir.js';
 import { readGgufHeader } from './detect.js';
 
-export const STOCK_ARCHS = ['inkling2_loop']; // réglage engine.stockArchs (liste séparée par des virgules) pour en ajouter
+export const STOCK_ARCHS = ['inkling2_loop']; // réglages Inkling (mesurés le 25/11) ; // réglage engine.stockArchs (liste séparée par des virgules) pour en ajouter
 
 export function stockConfig(db) {
   const engineDir = process.env.WS_HOME || getSetting(db, 'engine.dir', null) || findEngineDir() || 'D:\\005-GIT\\PAIZ\\engine';
@@ -29,14 +33,66 @@ export function stockConfig(db) {
   };
 }
 
-/** Ce modèle doit-il tourner sur le second moteur ? (architecture lue dans l'en-tête GGUF) */
+/** Moteur par défaut : notre compilation de llama.cpp officiel (engine\llama-official, scripts\build-llama-official.ps1, avec nos ajouts) ;
+ *  à défaut, le llama.cpp téléchargé du moteur secondaire (sans nos ajouts : le préchargement du fichier entier reste). */
+export function officialConfig(db) {
+  const c = stockConfig(db);
+  const engineDir = process.env.WS_HOME || getSetting(db, 'engine.dir', null) || findEngineDir() || 'D:\\005-GIT\\PAIZ\\engine';
+  const dir = process.env.WS_OFFICIAL_HOME || getSetting(db, 'engine.officialDir', null) || path.join(engineDir, 'llama-official');
+  const exe = path.join(dir, process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+  return fs.existsSync(exe) ? { ...c, dir, exe, patched: true } : { ...c, patched: false };
+}
+
+/** Architecture Inkling (réglages à part) ? (architecture lue dans l'en-tête GGUF) */
 export async function isStockModel(db, absPath) {
   let arch = null;
-  try { arch = (await readGgufHeader(absPath))?.arch || null; } catch { /* fichier illisible : moteur habituel */ }
+  try { arch = (await readGgufHeader(absPath))?.arch || null; } catch { /* fichier illisible */ }
   if (!arch) return false;
   const extra = String(getSetting(db, 'engine.stockArchs', '')).split(',').map((s) => s.trim()).filter(Boolean);
   return [...STOCK_ARCHS, ...extra].includes(arch);
 }
+
+/** Moteur choisi : 'officiel' (défaut) ou 'weightstream' (réglage engine.backend). */
+export const backendChoice = (db) => (String(getSetting(db, 'engine.backend', 'officiel')).toLowerCase().startsWith('w') ? 'weightstream' : 'officiel');
+
+// Modes de PAIZ sur le moteur officiel : taille du cache d'experts en VRAM (--moe-cache-mib) et taille des paquets de lecture du prompt
+// (-b/-ub : plus gros = prompt plus rapide, mais tampon de VRAM plus gros, réservé en permanence). Les experts restent sur le SSD / dans
+// le cache de fichiers de Windows (lecture directe) : la RAM prise reste ≈ 3-4 Go quel que soit le mode.
+// Mesuré (Gemma 4 26B, lecture directe, machine chargée) : cache 1,5 Go → 3,7 tok/s, VRAM +4,8 Go ; 4 Go → 9,6 tok/s, +7,3 Go.
+export const OFFICIAL_TIERS = {
+  eco: { cacheMib: 512, ub: 512 },
+  cpu: { cacheMib: 512, ub: 512 },
+  discret: { cacheMib: 700, ub: 512 },
+  leger: { cacheMib: 1500, ub: 2048 },
+  ram8: { cacheMib: 1500, ub: 2048 },
+  normal: { cacheMib: 2500, ub: 2048 },
+  partage: { cacheMib: 2500, ub: 2048 },
+  paliers: { cacheMib: 2500, ub: 2048 },
+  fond: { cacheMib: 1500, ub: 2048 },
+  extralight: { cacheMib: 3000, ub: 2048 },
+  dialogue: { cacheMib: 4000, ub: 2048 },
+  vif: { cacheMib: 5000, ub: 2048 },
+  confort: { cacheMib: 5120, ub: 2048 },
+  tache: { cacheMib: 7000, ub: 2048 },
+  rapide: { cacheMib: 7000, ub: 4096 },
+};
+export const officialPlan = (profile) => {
+  const t = OFFICIAL_TIERS[profile] || OFFICIAL_TIERS.normal;
+  return { tier: profile in OFFICIAL_TIERS ? profile : 'normal', ...t, capMib: 0, label: `cache d'experts ${(t.cacheMib / 1024).toFixed(1).replace('.', ',')} Go en VRAM, lecture directe du disque` };
+};
+// Lecture directe des experts (pas de projection du fichier en RAM, pas d'épinglage) : obligatoire, voir plus haut.
+// LLAMA_NO_PREFETCH : notre ajout à llama.cpp (sans effet sur un llama.cpp non modifié) : pas de préchargement du fichier entier au démarrage.
+export const OFFICIAL_ENV = { LLAMA_MOE_CACHE_DIRECT_IO: '1', LLAMA_NO_PREFETCH: '1' };
+export function officialArgs(db, { model, port, ctx, slots, profile }) {
+  const c = officialConfig(db); const p = officialPlan(profile);
+  const a = ['-m', model, '--host', '127.0.0.1', '--port', String(port), '-c', String(ctx), '-np', String(slots || 1), '-ngl', '99',
+    '-cmoe', '-lm', 'mmap', '--moe-cache-mib', String(p.cacheMib), '-b', String(p.ub), '-ub', String(p.ub), '--no-webui'];
+  if (!c.reasoning) a.push('--reasoning-budget', '0');
+  return a;
+}
+
+/** Garde-fou : RAM disponible de la machine en dessous de laquelle PAIZ arrête le moteur (réglage engine.ramGuardMib, 0 = désactivé). */
+export const ramGuardMib = (db) => Math.max(0, Number(getSetting(db, 'engine.ramGuardMib', 2048)) || 0);
 
 // Les modes de PAIZ gardent leurs noms ; sur ce moteur ils se traduisent en plafond de RAM (la VRAM reste basse dans tous les cas).
 export const STOCK_TIERS = {
@@ -66,4 +122,4 @@ export function killTree(proc) {
   else { try { proc.kill(); } catch { /* déjà arrêté */ } }
 }
 
-export const stockMissingMessage = (c) => `Ce modèle a besoin du moteur secondaire (llama.cpp récent), introuvable : ${c.exe}. Installe-le avec engine\\scripts\\fetch-stock-llama.ps1 (dépôt PAIZ), ou indique son dossier dans le réglage engine.stockDir.`;
+export const stockMissingMessage = (c) => `Ce modèle a besoin du moteur llama.cpp officiel (moteur secondaire), introuvable : ${c.exe}. Installe-le avec engine\\scripts\\fetch-stock-llama.ps1 (dépôt PAIZ), ou indique son dossier dans le réglage engine.stockDir.`;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paiz-stock-'));
 process.env.PAIZ_HOME = path.join(tmp, 'home');
-process.env.WS_STOCK_HOME = path.join(tmp, 'no-stock'); // dossier vide : le moteur secondaire est « absent »
+process.env.WS_STOCK_HOME = path.join(tmp, 'no-stock'); process.env.WS_OFFICIAL_HOME = path.join(tmp, 'no-official'); // dossier vide : le moteur secondaire est « absent »
 const { openDb, setSetting } = await import('../src/db.js');
 const S = await import('../src/stockengine.js');
 const E = await import('../src/engine.js');
@@ -47,3 +47,24 @@ assert.equal((await E.engineStatus(db)).current, null);
 setSetting(db, 'engine.exe', path.join(tmp, 'ws_npc_server.exe'));
 await assert.rejects(() => E.startEngine(db, { asset: { id: 2, abs_path: gem, file_name: 'gem.gguf' }, profile: 'normal' }), /ws_npc_server introuvable/);
 console.log('stock-engine : OK');
+
+// moteur officiel par défaut (11/12/2026) : lecture directe, cache d'experts par mode, garde-fou de RAM
+assert.equal(S.backendChoice(db), 'officiel');
+setSetting(db, 'engine.backend', 'weightstream'); assert.equal(S.backendChoice(db), 'weightstream'); setSetting(db, 'engine.backend', 'officiel');
+const oa = S.officialArgs(db, { model: 'C:/m/gem.gguf', port: 8770, ctx: 16384, slots: 1, profile: 'dialogue' });
+for (const x of ['-cmoe', '--no-webui']) assert.ok(oa.includes(x), x);
+assert.equal(oa[oa.indexOf('-lm') + 1], 'mmap', 'jamais le mode par défaut (épinglage en RAM)');
+assert.equal(oa[oa.indexOf('--moe-cache-mib') + 1], '4000');
+assert.equal(S.officialPlan('eco').cacheMib, 512);
+assert.ok(S.officialPlan('rapide').cacheMib > S.officialPlan('leger').cacheMib);
+assert.equal(S.officialPlan('inconnu').cacheMib, S.officialPlan('normal').cacheMib);
+assert.equal(S.OFFICIAL_ENV.LLAMA_MOE_CACHE_DIRECT_IO, '1');
+for (const name of Object.keys(E.PROFILES)) assert.ok(S.officialPlan(name).cacheMib > 0, name);
+assert.equal(S.ramGuardMib(db), 2048);
+assert.equal((await E.engineStatus(db)).backend, 'officiel');
+console.log('stock-engine (officiel par défaut) : OK');
+const es = E.setEngineSettings(db, { backend: 'weightstream', ramGuardMib: 4096 });
+assert.equal(es.backend, 'weightstream'); assert.equal(es.ramGuardMib, 4096);
+assert.throws(() => E.setEngineSettings(db, { backend: 'autre' }), /inconnu/);
+E.setEngineSettings(db, { backend: 'officiel', ramGuardMib: 2048 });
+console.log('stock-engine (réglages moteur) : OK');

@@ -31,8 +31,8 @@ const TURNS = [
   'Écris un petit test unitaire pour la fonction la plus importante.',
 ];
 
-async function one(io, cacheMib, share) {
-  const env = { ...process.env, LLAMA_NO_PREFETCH: '1', LLAMA_MOE_CACHE_DIRECT_IO: io === 'direct' ? '1' : '0' };
+async function one(io, cacheMib, share, ramMib = 0, excl = 0) {
+  const env = { ...process.env, LLAMA_NO_PREFETCH: '1', LLAMA_MOE_CACHE_DIRECT_IO: io === 'direct' ? '1' : '0', LLAMA_MOE_RAM_MIB: String(ramMib), LLAMA_MOE_RAM_EXCLUSIVE: String(excl) };
   const argv = ['-m', MODEL, '--host', '127.0.0.1', '--port', String(PORT), '-c', '8192', '-np', '1', '-ngl', '99', '-cmoe', '-lm', 'mmap',
     '--moe-cache-mib', String(cacheMib), '-b', '2048', '-ub', '2048', '--no-webui', '--cache-ram', '1024', '--reasoning-budget', '0'];
   if (share > 0) argv.push('--moe-cache-cpu-share', String(share));
@@ -43,7 +43,7 @@ async function one(io, cacheMib, share) {
   const poll = setInterval(() => { const v = vramUsed(); if (v) vramPeak = Math.max(vramPeak, v); const fm = os.freemem(); availMin = Math.min(availMin, fm);
     if (fm < 2 * 1024 ** 3 && !lowMem) { lowMem = true; console.error(`RAM disponible ${Math.round(fm / 1048576)} Mo : moteur arrêté`); p.kill(); } }, 500);
   const pollPriv = setInterval(() => { const m = privMib(p.pid); if (m) privPeak = Math.max(privPeak, m); }, 2000);
-  const t0 = Date.now(); const row = { tag: TAG, io, cacheMib, share, at: new Date().toISOString() };
+  const t0 = Date.now(); const row = { tag: TAG, io, cacheMib, share, ramMib, excl, at: new Date().toISOString() };
   try {
     for (;;) {
       if (p.exitCode != null) throw new Error(`moteur arrêté (code ${p.exitCode}) : ${errTail.slice(-500)}`);
@@ -64,6 +64,7 @@ async function one(io, cacheMib, share) {
     }
     Object.assign(row, { gen1: gen[0], gen2: gen[1], gen3: gen[2], vramMib: vramPeak - vram0, privMib: privPeak, availDropMib: Math.round((avail0 - availMin) / 1048576), sha: sha.digest('hex').slice(0, 12) });
     const m = errTail.match(/direct I\/O (on|off)/); if (m) row.directIo = m[1];
+    const tl = [...errTail.matchAll(/RAM tier: [^\n]*hit rate ([\d.]+)%/g)].pop(); if (tl) row.tierHit = Number(tl[1]);
   } catch (e) { row.error = e.message.slice(0, 300); }
   finally { clearInterval(poll); clearInterval(pollPriv); if (p.exitCode == null) p.kill(); await sleep(2500); }
   return row;
@@ -71,10 +72,15 @@ async function one(io, cacheMib, share) {
 
 const out = path.join(ROOT, 'reports', 'boost'); fs.mkdirSync(out, { recursive: true });
 const plan = [];
-for (const io of ['direct', 'wincache']) for (const c of CACHES) plan.push([io, c, 0]);
-for (const io of ['direct', 'wincache']) for (const s of SHARES) plan.push([io, SHARE_AT, s]);
-for (const [io, c, s] of plan) {
-  const row = await one(io, c, s);
+const RAMS = opt('rams', null);
+if (RAMS) { // étage RAM (notre ajout à llama.cpp) : lecture directe, tailles de RAM x inclusif/exclusif
+  for (const c of CACHES) for (const r of RAMS.split(',').map(Number)) for (const x of (r > 0 ? opt('excl', '0,1').split(',').map(Number) : [0])) plan.push(['direct', c, 0, r, x]);
+} else {
+  for (const io of ['direct', 'wincache']) for (const c of CACHES) plan.push([io, c, 0]);
+  for (const io of ['direct', 'wincache']) for (const s of SHARES) plan.push([io, SHARE_AT, s]);
+}
+for (const [io, c, s, r, x] of plan) {
+  const row = await one(io, c, s, r, x);
   fs.appendFileSync(path.join(out, 'sweep.jsonl'), JSON.stringify(row) + '\n');
   console.log(JSON.stringify(row));
 }

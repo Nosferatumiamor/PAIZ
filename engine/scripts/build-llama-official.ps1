@@ -12,7 +12,7 @@ if (-not (Test-Path $Src)) {
   git -C $Sub worktree add --detach $Src $Commit
 }
 git -C $Src checkout -- .
-git -C $Src apply $Patch
+git -C $Src apply --ignore-whitespace $Patch
 & (Join-Path $PSScriptRoot "build-llama.ps1") -Vs 2022 -Src $Src -BuildDir $Build -Targets @("llama-server")
 if ($LASTEXITCODE -ne 0) { throw "compilation échouée" }
 $Dest = Join-Path $Root "llama-official"; New-Item -ItemType Directory -Force $Dest | Out-Null

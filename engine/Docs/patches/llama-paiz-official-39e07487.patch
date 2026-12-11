@@ -22,3 +22,305 @@ index ca75d583..8414876f 100644
  
              std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
                      lazy.for_file(idx));
+diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
+index 93184e40..b07d6cd7 100644
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -21,6 +21,8 @@
+ #include <sstream>
+ #include <stdexcept>
+ #include <thread>
++#include <list>
++#include <memory>
+ #include <unordered_map>
+ #include <unordered_set>
+ #include <vector>
+@@ -235,6 +237,7 @@ struct moe_cache_lru {
+     struct fill {
+         int32_t expert;
+         int32_t slot;
++        int32_t old_key = -1; // PAIZ: the expert evicted from the slot, -1 if the slot was unused
+     };
+ 
+     // give a slot to each expert selected by ids (n_tokens tokens) in layer il
+@@ -328,6 +331,7 @@ struct moe_cache_lru {
+         std::sort(misses.begin(), misses.end());
+         for (int32_t e : misses) {
+             const int32_t s = victim(il);
++            const int32_t old_key = key_of[s];
+             if (key_of[s] >= 0) {
+                 slot_map[key_layer(key_of[s])][key_expert(key_of[s])] = empty;
+             } else {
+@@ -337,7 +341,7 @@ struct moe_cache_lru {
+             key_of[s] = key;
+             slots[e]  = s;
+             move(s, class_of(key));
+-            fills.push_back({ e, s });
++            fills.push_back({ e, s, old_key });
+         }
+         clock[il] += n_tokens;
+         return true;
+@@ -462,6 +466,7 @@ struct moe_cache_reader {
+         size_t          offs; // in dst
+         const uint8_t * src;  // in a mapping
+         size_t          size;
++        uint8_t       * keep = nullptr; // PAIZ: RAM tier entry that receives a copy of what is read, nullptr if none
+     };
+ 
+     static constexpr int32_t n_threads = 8;
+@@ -495,6 +500,7 @@ struct moe_cache_reader {
+         const uint8_t * src;
+         size_t          skew;   // of src in buf
+         size_t          n;      // bytes uploaded
++        uint8_t       * keep;   // PAIZ: where the RAM tier keeps these bytes, nullptr if not kept
+     };
+ 
+     struct slot {
+@@ -702,6 +708,9 @@ struct moe_cache_reader {
+         if (!ok || it == stages.end()) {
+             for (const range & r : ranges) {
+                 ggml_backend_tensor_set_async(backend, r.dst, r.src, r.offs, r.size);
++                if (r.keep) {
++                    memcpy(r.keep, r.src, r.size);
++                }
+             }
+             return;
+         }
+@@ -713,6 +722,9 @@ struct moe_cache_reader {
+             const file * f = find(r.src, r.size);
+             if (f == nullptr) {
+                 ggml_backend_tensor_set_async(backend, r.dst, r.src, r.offs, r.size);
++                if (r.keep) {
++                    memcpy(r.keep, r.src, r.size);
++                }
+                 continue;
+             }
+             for (size_t done = 0; done < r.size; ) {
+@@ -721,7 +733,7 @@ struct moe_cache_reader {
+                 const size_t n      = std::min(r.size - done, slot_size - skew);
+                 const size_t n_read = GGML_PAD(skew + n, f->align);
+                 const size_t start  = offs - skew;
+-                pieces.push_back({ f->fd, start, n_read, std::min(n_read, f->size - start), f->align, nullptr, r.dst, r.offs + done, r.src + done, skew, n });
++                pieces.push_back({ f->fd, start, n_read, std::min(n_read, f->size - start), f->align, nullptr, r.dst, r.offs + done, r.src + done, skew, n, r.keep ? r.keep + done : nullptr });
+                 done += n;
+             }
+         }
+@@ -764,6 +776,9 @@ struct moe_cache_reader {
+             }
+             if (p.buf != nullptr && state[i] == 1) {
+                 ggml_backend_tensor_set_async(backend, p.dst, p.buf + p.skew, p.dst_offs, p.n);
++                if (p.keep) {
++                    memcpy(p.keep, p.buf + p.skew, p.n);
++                }
+                 slot & s = st.slots[(st.next + i) % st.slots.size()];
+                 if (s.event) {
+                     ggml_backend_event_record(s.event, backend);
+@@ -772,6 +787,9 @@ struct moe_cache_reader {
+                 bytes += p.n;
+             } else {
+                 ggml_backend_tensor_set_async(backend, p.dst, p.src, p.dst_offs, p.n);
++                if (p.keep) {
++                    memcpy(p.keep, p.src, p.n);
++                }
+             }
+         }
+ 
+@@ -779,6 +797,69 @@ struct moe_cache_reader {
+     }
+ };
+ 
++// PAIZ: RAM tier of the MoE cache, between the disk and the VRAM cache (LLAMA_MOE_RAM_MIB, 0 = off)
++// the experts read from the disk for the VRAM cache are kept in RAM, least recently used first out, up to a fixed size chosen by the
++// caller (unlike the page cache, which takes what it wants); a miss of the VRAM cache found here is uploaded from RAM instead of read again
++// LLAMA_MOE_RAM_EXCLUSIVE=1: an expert is in the VRAM cache or in the RAM tier, not both: it leaves the tier when it goes up to the VRAM,
++// and comes down to the tier (copied from the VRAM) when the VRAM cache evicts it, so the two tiers together hold more distinct experts
++// large batches (prompt processing) neither read nor fill the tier: they would flush it with experts used once
++struct moe_ram_tier {
++    struct entry {
++        std::unique_ptr<uint8_t[]> data;
++        size_t size;
++        uint64_t gen; // copy() call that inserted it: not evicted by the same call, its bytes may not be written yet
++        std::list<const uint8_t *>::iterator it;
++    };
++    size_t cap  = 0;
++    size_t used = 0;
++    bool exclusive = false;
++    uint64_t gen = 0;
++    std::unordered_map<const uint8_t *, entry> map; // key: address of the expert in the mapping
++    std::list<const uint8_t *> lru;                 // front: most recently used
++    uint64_t n_hit = 0, n_miss = 0, n_down = 0;
++    size_t bytes_hit = 0, bytes_down = 0;
++
++    uint8_t * find(const uint8_t * key, size_t size) {
++        auto it = map.find(key);
++        if (it == map.end() || it->second.size != size) {
++            return nullptr;
++        }
++        lru.splice(lru.begin(), lru, it->second.it);
++        return it->second.data.get();
++    }
++    void erase(const uint8_t * key) {
++        auto it = map.find(key);
++        if (it == map.end()) {
++            return;
++        }
++        used -= it->second.size;
++        lru.erase(it->second.it);
++        map.erase(it);
++    }
++    // a buffer for the expert at key, nullptr if it does not fit without evicting an entry of this call
++    uint8_t * insert(const uint8_t * key, size_t size) {
++        if (size > cap) {
++            return nullptr;
++        }
++        erase(key);
++        while (used + size > cap) {
++            auto old = map.find(lru.back());
++            if (old->second.gen == gen) {
++                return nullptr;
++            }
++            erase(lru.back());
++        }
++        lru.push_front(key);
++        entry & e = map[key];
++        e.data.reset(new uint8_t[size]);
++        e.size = size;
++        e.gen  = gen;
++        e.it   = lru.begin();
++        used  += size;
++        return e.data.get();
++    }
++};
++
+ // process-wide ref-counted host-buffer registrations owned by each MoE cache context
+ // cudaHostRegister is process-global and not ref-counted, so concurrent contexts sharing a model share entries here
+ struct moe_cache_pins {
+@@ -1031,6 +1112,8 @@ struct llama_moe_cache::impl {
+ 
+     std::unique_ptr<moe_cache_reader> reader;
+     std::vector<moe_cache_reader::range> uploads;
++    moe_ram_tier tier; // PAIZ
++    std::vector<const uint8_t *> tier_up; // PAIZ: experts uploaded from the tier by this copy(), they leave it if exclusive
+     moe_cache_pins pins;
+ 
+     // LLAMA_MOE_CACHE_TRACE: the selected experts of each slot lookup, for a simulator of the cache
+@@ -1473,6 +1556,14 @@ struct llama_moe_cache::impl {
+                     if (reader->stages.empty()) {
+                         reader.reset();
+                     }
++                    const char * env_ram = getenv("LLAMA_MOE_RAM_MIB");
++                    if (reader && env_ram != nullptr && atoll(env_ram) > 0) {
++                        tier.cap = (size_t) atoll(env_ram)*1024*1024;
++                        const char * env_excl = getenv("LLAMA_MOE_RAM_EXCLUSIVE");
++                        tier.exclusive = env_excl != nullptr && atoi(env_excl) != 0;
++                        LLAMA_LOG_INFO("%s: RAM tier of %.0f MiB between the disk and the VRAM cache (%s)\n", __func__, tier.cap/1024.0/1024.0,
++                            tier.exclusive ? "exclusive: an expert is in the VRAM or in the RAM, not both" : "inclusive");
++                    }
+                 }
+             }
+         }
+@@ -1886,6 +1977,33 @@ struct llama_moe_cache::impl {
+             }
+         }
+ 
++        // PAIZ: RAM tier. Exclusive: the experts evicted from the VRAM cache go down to the tier first (the stream is idle here,
++        // the backend was synchronized above, so reading their slots is cheap and comes before the uploads that overwrite them)
++        const bool use_tier = reader && tier.cap > 0;
++        tier.gen++;
++        tier_up.clear();
++        if (use_tier && tier.exclusive) {
++            for (const auto & f : fills) {
++                if (f.old_key < 0) {
++                    continue;
++                }
++                const int32_t il_old = g.lru.key_layer(f.old_key);
++                const int32_t e_old  = g.lru.key_expert(f.old_key);
++                for (size_t ip = 0; ip < layers[il_old].experts.size() && ip < g.banks.size(); ++ip) {
++                    const ggml_tensor * w_old = layers[il_old].experts[ip];
++                    if (pins.has(w_old)) {
++                        continue;
++                    }
++                    const size_t es = w_old->nb[2];
++                    if (uint8_t * d = tier.insert((const uint8_t *) w_old->data + e_old*es, es)) {
++                        ggml_backend_tensor_get(g.banks[ip], d, f.slot*es, es);
++                        tier.n_down++;
++                        tier.bytes_down += es;
++                    }
++                }
++            }
++        }
++
+         // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
+         size_t bytes = 0;
+         for (size_t ip = 0; ip < l.experts.size(); ++ip) {
+@@ -1893,18 +2011,39 @@ struct llama_moe_cache::impl {
+             ggml_tensor       * bank = g.banks[ip];
+             const size_t expert_size = w->nb[2];
+             const bool use_reader    = reader && !pins.has(w);
++            if (use_reader && use_tier) {
++                // one expert at a time: found in the tier, uploaded from RAM; else read from the disk and kept in the tier
++                for (const auto & f : fills) {
++                    const uint8_t * src = (const uint8_t *) w->data + f.expert*expert_size;
++                    if (uint8_t * d = tier.find(src, expert_size)) {
++                        ggml_backend_tensor_set_async(backend, bank, d, f.slot*expert_size, expert_size);
++                        tier.n_hit++;
++                        tier.bytes_hit += expert_size;
++                        if (tier.exclusive) {
++                            tier_up.push_back(src);
++                        }
++                    } else {
++                        tier.n_miss++;
++                        uploads.push_back({ bank, f.slot*expert_size, src, expert_size, tier.insert(src, expert_size) });
++                    }
++                    bytes += expert_size;
++                }
++            }
+             for (size_t i = 0; i < fills.size();) {
+                 size_t n = 1;
+                 while (i + n < fills.size() && fills[i + n].expert == fills[i].expert + (int32_t) n && fills[i + n].slot == fills[i].slot + (int32_t) n) {
+                     n++;
+                 }
+                 const uint8_t * src = (const uint8_t *) w->data + fills[i].expert*expert_size;
+-                if (use_reader) {
++                if (use_reader && use_tier) {
++                    // done above, expert by expert
++                } else if (use_reader) {
+                     uploads.push_back({ bank, fills[i].slot*expert_size, src, n*expert_size });
++                    bytes += n*expert_size;
+                 } else {
+                     ggml_backend_tensor_set_async(backend, bank, src, fills[i].slot*expert_size, n*expert_size);
++                    bytes += n*expert_size;
+                 }
+-                bytes += n*expert_size;
+                 for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
+                     if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
+                         const int64_t rows = g.scale_rows[ip][k];
+@@ -1921,6 +2060,15 @@ struct llama_moe_cache::impl {
+             reader->upload(backend, uploads);
+             uploads.clear();
+         }
++        // exclusive: the experts that went up to the VRAM leave the tier (their uploads from pageable memory are staged already)
++        for (const uint8_t * k : tier_up) {
++            tier.erase(k);
++        }
++        if (use_tier && tier.gen % 4096 == 0) {
++            const uint64_t nt = tier.n_hit + tier.n_miss;
++            LLAMA_LOG_INFO("llama_moe_cache: RAM tier: %.0f/%.0f MiB, hit rate %.1f%% (%llu/%llu), %llu came down from the VRAM\n", tier.used/1048576.0, tier.cap/1048576.0,
++                nt ? 100.0*tier.n_hit/nt : 0.0, (unsigned long long) tier.n_hit, (unsigned long long) nt, (unsigned long long) tier.n_down);
++        }
+ 
+         stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
+         st.hits   += n_hit;
+@@ -1951,6 +2099,12 @@ struct llama_moe_cache::impl {
+         if (reader) {
+             LLAMA_LOG_INFO("llama_moe_cache: direct I/O: %.2f MiB read%s\n", reader->bytes/1024.0/1024.0, reader->ok ? "" : ", disabled after a failed read");
+         }
++        if (tier.cap > 0) {
++            const uint64_t n = tier.n_hit + tier.n_miss;
++            LLAMA_LOG_INFO("llama_moe_cache: RAM tier: %.0f of %.0f MiB, hits = %llu, misses = %llu, hit rate = %.2f%%, %.2f MiB uploaded from RAM, %llu experts (%.2f MiB) came down from the VRAM\n",
++                tier.used/1024.0/1024.0, tier.cap/1024.0/1024.0, (unsigned long long) tier.n_hit, (unsigned long long) tier.n_miss,
++                n ? 100.0*tier.n_hit/n : 0.0, tier.bytes_hit/1024.0/1024.0, (unsigned long long) tier.n_down, tier.bytes_down/1024.0/1024.0);
++        }
+     }
+ };
+ 

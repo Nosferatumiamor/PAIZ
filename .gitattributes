@@ -1,0 +1,2 @@
+# les patchs de llama.cpp restent tels quels (sans conversion des fins de ligne), sinon git apply les refuse
+*.patch -text

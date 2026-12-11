@@ -1010,3 +1010,7 @@ tr.row-quant > td { background: rgba(251, 146, 60, .08); }
 .w-te-k { min-width: 190px; color: var(--muted, #8b95a5); font-size: 13px; }
 .w-te-v { flex: 1; min-width: 0; word-break: break-all; font-size: 13px; }
 .w-te-fx { background: transparent; border: 0; color: inherit; cursor: pointer; padding: 0 2px; }
+
+.w-botpop { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 8px; min-width: 230px; max-width: 300px; padding: 10px 12px; background: var(--panel, #0f1722); border: 1px solid var(--border-soft, #243142); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.w-botpop .w-sel { justify-content: space-between; }
+.w-botpop input.input { width: 90px; padding: 4px 6px; }

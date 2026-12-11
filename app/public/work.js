@@ -69,7 +69,7 @@ const S = {
   projects: loadProjects(), starting: false, startErr: '', startSig: '',
   files: [], timings: [], queue: {}, qOpen: false, hidden: new Set(), ctlSig: '', per: null,
   trash: [], trashOpen: false,
-  test: { chat: [], sending: false, max: 1200, temp: 0.7, sig: '' },
+  test: { chat: [], sending: false, max: Number(localStorage.getItem('paiz.bot.max')) || 1200, temp: localStorage.getItem('paiz.bot.temp') != null ? Number(localStorage.getItem('paiz.bot.temp')) : 0.7, sig: '' },
   tabsBy: {}, tab: 'chat', headSig: '',
 };
 // Corbeille des projets : un projet jeté disparaît de la liste (avec ses conversations) mais reste restaurable 7 jours.
@@ -665,6 +665,24 @@ async function openModelMenu(e) {
 }
 const GEARS = [[0, 'Auto'], [1, '1 😇 Ange'], [2, '2 🙂'], [3, '3 😐'], [4, '4 😠'], [5, '5 😡'], [6, '6 🤬 Ultra']];
 const TPROFS = [['auto', '✨ Automatique'], ['chat', '💬 Discussion'], ['code', '⌨️ Code'], ['search', '🔎 Recherche'], ['full', '🧰 Complet']];
+// Réglages du bot : réponse max, température (chat de test) et vitesse du moteur (modes adaptatifs), dans un panneau à part
+function openBotSetup(btn) {
+  const old = document.getElementById('w-botpop'); if (old) { old.remove(); return; }
+  const st = S.st; const T = S.test; const isAuto = locate(st?.engine?.grid, st?.engine?.profile).where === 'auto';
+  const pop = document.createElement('div'); pop.id = 'w-botpop'; pop.className = 'w-botpop';
+  pop.innerHTML = `<div class="w-mh">Réglages du bot</div>
+    <label class="w-sel">Réponse max <input class="input" id="wb-max" type="number" min="16" max="8192" value="${esc(T.max)}"></label>
+    <label class="w-sel">Température <input class="input" id="wb-temp" type="number" min="0" max="2" step="0.1" value="${esc(T.temp)}"></label>
+    <label class="w-sel" title="Combien de la machine le mode adaptatif peut prendre (relance le moteur en quelques secondes, la conversation est gardée)">Vitesse <select id="wb-gear" ${isAuto ? '' : 'disabled'}>${GEARS.map(([v, l]) => `<option value="${v}" ${Number(st?.engine?.gear ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    ${isAuto ? '' : '<div class="muted small">La vitesse se règle en mode adaptatif : choisis « Adaptatif » dans la pastille du modèle, en haut.</div>'}`;
+  document.body.appendChild(pop);
+  const r = btn.getBoundingClientRect(); pop.style.left = `${Math.max(8, r.left)}px`; pop.style.bottom = `${window.innerHeight - r.top + 6}px`;
+  pop.onclick = (e) => e.stopPropagation();
+  setTimeout(() => document.addEventListener('click', function off() { pop.remove(); document.removeEventListener('click', off); }), 0);
+  $('#wb-max').onchange = (e) => { T.max = Math.max(16, Number(e.target.value) || 1200); localStorage.setItem('paiz.bot.max', T.max); };
+  $('#wb-temp').onchange = (e) => { const v = Number(e.target.value); T.temp = Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : 0.7; localStorage.setItem('paiz.bot.temp', T.temp); };
+  $('#wb-gear').onchange = async (e) => { try { await call('/api/work/engine/gear', 'POST', { gear: Number(e.target.value) }); say(`Vitesse : ${GEARS.find(([v]) => v === Number(e.target.value))?.[1]} (le moteur se relance)`); } catch (er) { say(er.message, 'error'); } poll(); };
+}
 function renderControls() {
   const st = S.st; const eng = st?.engine; const act = st?.relay?.active; const as = act?.state;
   const paused = !!st?.relay?.paused || as === 'paused' || as === 'memory';
@@ -680,17 +698,17 @@ function renderControls() {
     <button class="btn big w-play" id="w-pp" title="Mettre en pause avec un point de reprise" ${paused || crashed || as === 'pausing' || !(S.busy || act) ? 'disabled' : ''}>${as === 'pausing' ? '⏳ Mise en pause…' : '⏸ Pause'}</button>
     <button class="btn big danger" id="w-stop" ${S.busy || st?.relay?.active || S.test.sending ? '' : 'disabled'}>■ Stop</button>
     <button class="btn big ${paused || crashed ? 'primary' : ''}" id="w-resume" title="${paused ? 'Reprendre exactement là où le travail s’est arrêté' : crashed ? 'Relancer le moteur : le travail repart de son dernier point de reprise' : 'Relancer le travail interrompu'}" ${paused || crashed || canResume ? '' : 'disabled'}>↻ Reprendre</button>
+    <button class="btn" id="w-botset" title="Réponse max, température et vitesse du moteur">⚙ Réglages du bot</button>
     <span class="grow"></span>
     ${loading ? '<span class="muted">Chargement du modèle…</span>' : ''}
     ${modeControlsHtml(st?.engine, st?.engine?.profile, { where: 'w-where', how: 'w-mode' })}
-    ${isAuto ? `<label class="w-sel" title="Combien de la machine le mode adaptatif peut prendre (agit tout de suite)">Vitesse <select id="w-gear">${GEARS.map(([v, l]) => `<option value="${v}" ${Number(st?.engine?.gear ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
     <label class="w-sel" title="Ce que tu veux faire avec l'agent : moins d'outils = prompt plus court = réponse plus rapide au démarrage. Modifiable à tout moment (le changement fait relire le prompt une fois).">Outils <select id="w-tprof">${TPROFS.map(([v, l]) => `<option value="${v}" ${(st?.tools?.profile || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <button class="btn" id="w-model" ${loading ? 'disabled' : ''}>${eng?.responding ? 'Décharger le modèle' : 'Charger le modèle'}</button>
     <span class="muted small w-modehelp" title="${esc([st?.engine?.profileInfo?.[st?.engine?.profile]?.desc, st?.engine?.profileInfo?.[st?.engine?.profile]?.conso].filter(Boolean).join(String.fromCharCode(10)))}">${esc([st?.engine?.profileInfo?.[st?.engine?.profile]?.desc, st?.engine?.profileInfo?.[st?.engine?.profile]?.conso].filter(Boolean).join(' · '))}</span>`;
   if (html === S.ctlSig) return; // rien n'a changé : on ne touche pas aux boutons (une liste ouverte reste ouverte)
   S.ctlSig = html; $('#w-controls').innerHTML = html;
   $('#w-tprof').onchange = async (e) => { try { await chooseToolProfile(e.target.value); say(`Outils : profil « ${TPROFS.find(([v]) => v === e.target.value)?.[1]} » (pris en compte à la prochaine requête).`); } catch (er) { say(er.message, 'error'); } poll(); };
-  if ($('#w-gear')) $('#w-gear').onchange = async (e) => { try { await call('/api/work/engine/gear', 'POST', { gear: Number(e.target.value) }); say(`Vitesse : ${GEARS.find(([v]) => v === Number(e.target.value))?.[1]}`); } catch (er) { say(er.message, 'error'); } poll(); };
+  $('#w-botset').onclick = (e) => { e.stopPropagation(); openBotSetup(e.currentTarget); };
   wireModeControls(st?.engine, st?.engine?.profile, { where: 'w-where', how: 'w-mode' }, async (profile) => {
     if (!confirm(`Passer en mode « ${st?.engine?.profileInfo?.[profile]?.label || profile} » recharge le modèle${st?.relay?.active ? ' et interrompt le travail en cours' : ''}. Continuer ?`)) { S.ctlSig = ''; renderControls(); return; }
     try { await call('/api/work/engine/load', 'POST', { profile }); say('Rechargement du modèle…'); } catch (er) { say(er.message, 'error'); } poll();
@@ -781,10 +799,9 @@ function renderTest() {
   const sig = `${T.chat.length}|${T.sending}|${eng?.responding}|${eng?.loading}|${dirs.join(';')}`;
   if (sig === T.sig && el.innerHTML) return;
   T.sig = sig;
-  const keep = { max: $('#wt-max')?.value, temp: $('#wt-temp')?.value, proj: $('#wt-proj')?.value };
+  const keep = { proj: $('#wt-proj')?.value };
   el.innerHTML = `<div class="w-test-log" id="wt-log">${T.chat.map((m, i) => `<div class="w-msg ${m.role}"><div class="w-para"><p>${inline(m.content).replace(/\n/g, '<br>')}</p></div>${m.dur ? `<div class="w-mc"><span class="w-dur muted">⏱ ${m.dur.eye ? `œil ${mmss(m.dur.eye / 1000)} · ` : ''}lecture ${mmss(m.dur.read / 1000)} · écriture ${mmss(m.dur.write / 1000)} · total ${mmss(m.dur.total / 1000)}</span></div>` : ''}${m.meta ? `<div class="muted small">${esc(m.meta)}</div>` : ''}${m.role === 'assistant' ? `<div class="w-mc"><button class="btn small" data-wtcopy="${i}" title="Copier ce message">📋 Copier</button>${m.cut ? ` <span class="badge warn">✂ coupée : limite « Réponse max » atteinte</span> <button class="btn small" data-wtmore="${i}">Continuer ▸</button>` : ''}</div>` : ''}</div>`).join('') || '<p class="muted">Écris un message ci-dessous pour tester le modèle chargé. Rien n\'est gardé dans une session.</p>'}${T.sending ? `<div class="w-msg assistant live"><div class="w-para"><p id="wt-livetext">${inline(T.live || '').replace(/\n/g, '<br>')}</p></div><div class="muted small" id="wt-live">⏳ lecture du prompt · 0:00</div></div>` : ''}</div>
-    <div class="w-test-foot"><button class="btn small" id="wt-clear" ${T.chat.length ? '' : 'disabled'}>Effacer</button><label class="muted small">Réponse max <input class="input" id="wt-max" type="number" min="16" max="4096" value="${esc(keep.max ?? T.max)}"></label>
-      <label class="muted small">Température <input class="input" id="wt-temp" type="number" min="0" max="2" step="0.1" value="${esc(keep.temp ?? T.temp)}"></label><span class="grow"></span>
+    <div class="w-test-foot"><button class="btn small" id="wt-clear" ${T.chat.length ? '' : 'disabled'}>Effacer</button><span class="grow"></span>
       <label class="muted small">Passer en session dans <select class="input" id="wt-proj">${dirs.map((d) => `<option value="${esc(d)}" ${keep.proj === d ? 'selected' : ''}>${esc(base(d))}</option>`).join('') || '<option value="">(crée d\'abord un projet)</option>'}</select></label>
       <button class="btn" id="wt-conv" ${T.chat.length && dirs.length ? '' : 'disabled'} title="Crée une vraie session dans ce projet avec cette conversation, pour que le modèle puisse travailler avec les outils">↗ En faire une session</button></div>`;
   const log = $('#wt-log'); if (log) log.scrollTop = log.scrollHeight;
@@ -802,7 +819,7 @@ async function testSend(text, files = []) {
   T.chat.push({ role: 'user', content: files.length ? `${text}\n[${files.length} image(s) jointe(s)]` : text }); T.sending = true; T.live = ''; T.eyeMs = 0; T.t0 = Date.now(); T.ac = new AbortController(); $('#w-text').value = ''; renderTest(); renderControls();
   const tick = setInterval(() => { const el = $('#wt-live'); if (el) el.textContent = `⏳ ${T.live ? 'écriture' : files.length ? 'l’œil de PAIZ regarde l’image, puis lecture du prompt' : 'lecture du prompt'} · ${mmss((Date.now() - T.t0) / 1000)}`; }, 500);
   try {
-    const r = await fetch('/api/engine/chat-stream', { method: 'POST', signal: T.ac.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, maxTokens: Number($('#wt-max')?.value) || T.max, temperature: Number($('#wt-temp')?.value ?? T.temp) }) });
+    const r = await fetch('/api/engine/chat-stream', { method: 'POST', signal: T.ac.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history, maxTokens: T.max, temperature: T.temp }) });
     if (!r.ok) throw new Error(`${r.status}`);
     const dec = new TextDecoder(); let buf = ''; let fin = null;
     for await (const chunk of r.body) {

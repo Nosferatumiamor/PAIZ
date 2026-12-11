@@ -21,6 +21,7 @@ const PORT = Number(opt('port', 8799)); const GEN = Number(opt('gen', 128));
 const CACHES = opt('caches', '1500,4000,6800').split(',').map(Number);
 const SHARES = opt('shares', '0.25,0.5').split(',').map(Number).filter((x) => x > 0);
 const SHARE_AT = Number(opt('share-at', 4000));
+const UB = String(opt('ub', 2048));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const vramUsed = () => { try { return Number(execFileSync('nvidia-smi', ['--query-gpu=memory.used', '--format=csv,noheader,nounits'], { encoding: 'utf8' }).trim().split('\n')[0]); } catch { return null; } };
 const privMib = (pid) => { try { return Math.round(Number(execFileSync('powershell.exe', ['-NoProfile', '-Command', `(Get-Process -Id ${pid}).PrivateMemorySize64`], { encoding: 'utf8' }).trim()) / 1048576); } catch { return null; } };
@@ -34,16 +35,16 @@ const TURNS = [
 async function one(io, cacheMib, share, ramMib = 0, excl = 0) {
   const env = { ...process.env, LLAMA_NO_PREFETCH: '1', LLAMA_MOE_CACHE_DIRECT_IO: io === 'direct' ? '1' : '0', LLAMA_MOE_RAM_MIB: String(ramMib), LLAMA_MOE_RAM_EXCLUSIVE: String(excl) };
   const argv = ['-m', MODEL, '--host', '127.0.0.1', '--port', String(PORT), '-c', '8192', '-np', '1', '-ngl', '99', '-cmoe', '-lm', 'mmap',
-    '--moe-cache-mib', String(cacheMib), '-b', '2048', '-ub', '2048', '--no-webui', '--cache-ram', '1024', '--reasoning-budget', '0'];
+    '--moe-cache-mib', String(cacheMib), '-b', UB, '-ub', UB, '--no-webui', '--cache-ram', '1024', '--reasoning-budget', '0'];
   if (share > 0) argv.push('--moe-cache-cpu-share', String(share));
   const vram0 = vramUsed(); const avail0 = os.freemem();
   const p = spawn(EXE, argv, { cwd: path.dirname(EXE), env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
-  let errTail = ''; p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-6000); });
+  let errTail = ''; let shrinks = 0; p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-6000); shrinks += (String(d).match(/tier reduced/g) || []).length; });
   let vramPeak = 0; let privPeak = 0; let availMin = avail0; let lowMem = false;
   const poll = setInterval(() => { const v = vramUsed(); if (v) vramPeak = Math.max(vramPeak, v); const fm = os.freemem(); availMin = Math.min(availMin, fm);
     if (fm < 2 * 1024 ** 3 && !lowMem) { lowMem = true; console.error(`RAM disponible ${Math.round(fm / 1048576)} Mo : moteur arrêté`); p.kill(); } }, 500);
   const pollPriv = setInterval(() => { const m = privMib(p.pid); if (m) privPeak = Math.max(privPeak, m); }, 2000);
-  const t0 = Date.now(); const row = { tag: TAG, io, cacheMib, share, ramMib, excl, at: new Date().toISOString() };
+  const t0 = Date.now(); const row = { tag: TAG, io, cacheMib, share, ramMib, excl, ub: Number(UB), at: new Date().toISOString() };
   try {
     for (;;) {
       if (p.exitCode != null) throw new Error(`moteur arrêté (code ${p.exitCode}) : ${errTail.slice(-500)}`);
@@ -62,8 +63,14 @@ async function one(io, cacheMib, share, ramMib = 0, excl = 0) {
       gen.push(+(tm.predicted_n / (tm.predicted_ms / 1000)).toFixed(2));
       if (!row.promptTps) { row.promptTok = tm.prompt_n; row.promptTps = +(tm.prompt_n / (tm.prompt_ms / 1000)).toFixed(1); }
     }
+    // 4e requête : une NOUVELLE longue question (autre partie du fichier), l'étage RAM étant rempli : vitesse de lecture d'un prompt « tiède »
+    { const src2 = fs.readFileSync(path.join(ROOT, 'src', 'ExpertStore.cpp'), 'utf8').slice(9000, 18000);
+      const r = await fetch(`http://127.0.0.1:${PORT}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ role: 'user', content: `Résume ce code :\n\n${src2}` }], max_tokens: 16, temperature: 0, cache_prompt: false, chat_template_kwargs: { enable_thinking: false } }) });
+      const tm = (await r.json()).timings || {}; row.prompt2Tok = tm.prompt_n; row.prompt2Tps = +(tm.prompt_n / (tm.prompt_ms / 1000)).toFixed(1); }
     Object.assign(row, { gen1: gen[0], gen2: gen[1], gen3: gen[2], vramMib: vramPeak - vram0, privMib: privPeak, availDropMib: Math.round((avail0 - availMin) / 1048576), sha: sha.digest('hex').slice(0, 12) });
     const m = errTail.match(/direct I\/O (on|off)/); if (m) row.directIo = m[1];
+    if (shrinks) row.tierShrinks = shrinks; const tr = [...errTail.matchAll(/tier reduced to (\d+) MiB/g)].pop(); if (tr) row.tierLastCapMib = Number(tr[1]);
     const tl = [...errTail.matchAll(/RAM tier: [^\n]*hit rate ([\d.]+)%/g)].pop(); if (tl) row.tierHit = Number(tl[1]);
   } catch (e) { row.error = e.message.slice(0, 300); }
   finally { clearInterval(poll); clearInterval(pollPriv); if (p.exitCode == null) p.kill(); await sleep(2500); }

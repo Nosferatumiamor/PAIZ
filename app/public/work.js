@@ -670,7 +670,10 @@ function openBotSetup(btn) {
   const old = document.getElementById('w-botpop'); if (old) { old.remove(); return; }
   const st = S.st; const T = S.test; const isAuto = locate(st?.engine?.grid, st?.engine?.profile).where === 'auto';
   const pop = document.createElement('div'); pop.id = 'w-botpop'; pop.className = 'w-botpop';
+  const pers = S.per?.profiles || [];
   pop.innerHTML = `<div class="w-mh">Réglages du bot</div>
+    ${pers.length ? `<label class="w-sel" title="Caractère du modèle (pré-prompt), pris en compte au prochain message">Caractère <select id="wb-per">${pers.map((x) => `<option value="${esc(x.id)}" ${x.id === S.per.active ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <button class="btn small ghost" id="wb-peredit" title="Modifier ou créer un caractère">✎ Modifier les caractères…</button>` : ''}
     <label class="w-sel">Réponse max <input class="input" id="wb-max" type="number" min="16" max="8192" value="${esc(T.max)}"></label>
     <label class="w-sel">Température <input class="input" id="wb-temp" type="number" min="0" max="2" step="0.1" value="${esc(T.temp)}"></label>
     <label class="w-sel" title="Combien de la machine le mode adaptatif peut prendre (relance le moteur en quelques secondes, la conversation est gardée)">Vitesse <select id="wb-gear" ${isAuto ? '' : 'disabled'}>${GEARS.map(([v, l]) => `<option value="${v}" ${Number(st?.engine?.gear ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -679,6 +682,8 @@ function openBotSetup(btn) {
   const r = btn.getBoundingClientRect(); pop.style.left = `${Math.max(8, r.left)}px`; pop.style.bottom = `${window.innerHeight - r.top + 6}px`;
   pop.onclick = (e) => e.stopPropagation();
   setTimeout(() => document.addEventListener('click', function off() { pop.remove(); document.removeEventListener('click', off); }), 0);
+  if ($('#wb-per')) $('#wb-per').onchange = async (e) => { try { S.per = await call('/api/work/persona', 'POST', { active: e.target.value }); say(`Caractère : ${S.per.profiles.find((x) => x.id === S.per.active)?.name}`); S.headSig = ''; renderHead(); } catch (er) { say(er.message, 'error'); } };
+  if ($('#wb-peredit')) $('#wb-peredit').onclick = () => { pop.remove(); openPersona(); };
   $('#wb-max').onchange = (e) => { T.max = Math.max(16, Number(e.target.value) || 1200); localStorage.setItem('paiz.bot.max', T.max); };
   $('#wb-temp').onchange = (e) => { const v = Number(e.target.value); T.temp = Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : 0.7; localStorage.setItem('paiz.bot.temp', T.temp); };
   $('#wb-gear').onchange = async (e) => { try { await call('/api/work/engine/gear', 'POST', { gear: Number(e.target.value) }); say(`Vitesse : ${GEARS.find(([v]) => v === Number(e.target.value))?.[1]} (le moteur se relance)`); } catch (er) { say(er.message, 'error'); } poll(); };

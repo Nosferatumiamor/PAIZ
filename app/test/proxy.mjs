@@ -9,7 +9,19 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'paiz-proxy-'));
 process.env.PAIZ_HOME = path.join(TMP, 'home');
 const { openDb, setSetting } = await import('../src/db.js');
 const { startServer } = await import('../src/server.js');
-const { selectTools } = await import('../src/proxy.js');
+const { selectTools, prefillBody } = await import('../src/proxy.js');
+// reprise sur le moteur officiel : le texte déjà transmis devient le début de la réponse (prefill), la requête d'origine n'est pas modifiée
+{
+  const orig = { stream: true, messages: [{ role: 'user', content: 'q' }] };
+  const b = prefillBody(orig, 'Début');
+  assert.deepEqual(b.messages.at(-1), { role: 'assistant', content: 'Début' });
+  assert.equal(orig.messages.length, 1);
+  assert.equal(prefillBody(orig, '').messages.length, 1);
+  assert.equal(prefillBody({ ...orig, max_tokens: 160 }, 'abc', 40).max_tokens, 120, 'la limite vaut pour toute la réponse');
+  const o2 = { messages: [{ role: 'user', content: 'q' }, { role: 'assistant', content: 'Pré' }] };
+  assert.equal(prefillBody(o2, 'fixe').messages.at(-1).content, 'Préfixe');
+  assert.equal(o2.messages[1].content, 'Pré');
+}
 const db = openDb();
 
 const sse = (parts) => parts.map((c) => `data: ${JSON.stringify({ choices: [{ index: 0, delta: c }] })}\n\n`).join('') + 'data: [DONE]\n\n';

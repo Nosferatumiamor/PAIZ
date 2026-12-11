@@ -428,12 +428,12 @@ export function createServer(db) {
       }
       if (req.method === 'POST' && pathname === '/api/work/engine/unload') {
         relayAbortAll();
-        await stopEngine();
+        await stopEngine(db);
         sendJson(res, 200, { ok: true });
         return;
       }
       if (req.method === 'POST' && pathname === '/api/engine/stop') {
-        await stopEngine();
+        await stopEngine(db);
         sendJson(res, 200, { ok: true });
         return;
       }

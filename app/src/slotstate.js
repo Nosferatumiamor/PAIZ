@@ -1,0 +1,79 @@
+// Conversations gardées sur le moteur llama.cpp officiel (ce que faisaient les « fils endormis » de notre moteur).
+// - En marche : llama.cpp garde lui-même les conversations en cours (un emplacement, « slot », par conversation parallèle) et range les
+//   autres dans un cache de RAM plafonné (--cache-ram, réglage engine.cacheRamMib) : un PNJ qui reparle retrouve son début de conversation.
+// - Au redémarrage du moteur (changement de vitesse ou de mode, slot en plus, arrêt puis relance du même modèle) : PAIZ fait écrire
+//   chaque emplacement sur le disque (--slot-save-path) juste avant l'arrêt et le recharge juste après : la conversation repart sans relire
+//   son prompt. Écrit seulement à ces moments-là (jamais à chaque message) et plafonné en taille (engine.slotSaveMib) : le SSD est ménagé.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { DATA_DIR } from './config.js';
+import { getSetting } from './db.js';
+
+export const SLOT_ROOT = () => path.join(DATA_DIR, 'slots');
+// un dossier par fichier de modèle (nom + taille) : un état n'est rechargé que dans le modèle qui l'a produit
+export function slotDirFor(modelPath) {
+  let size = 0; try { size = fs.statSync(modelPath).size; } catch { /* absent */ }
+  const key = crypto.createHash('sha1').update(`${path.basename(String(modelPath)).toLowerCase()}|${size}`).digest('hex').slice(0, 16);
+  const dir = path.join(SLOT_ROOT(), key);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+export const cacheRamMib = (db) => Math.max(0, Number(getSetting(db, 'engine.cacheRamMib', 1024)) || 0);
+export const slotSaveMib = (db) => Math.max(0, Number(getSetting(db, 'engine.slotSaveMib', 4096)));
+const fileOf = (i) => `paiz-slot-${i}.bin`;
+
+async function slotCall(port, id, action, filename, timeoutMs = 60000) {
+  const r = await fetch(`http://127.0.0.1:${port}/slots/${id}?action=${action}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename }), signal: AbortSignal.timeout(timeoutMs),
+  });
+  const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch { /* texte */ }
+  if (!r.ok) throw new Error(j?.error?.message || `slot ${id} : ${r.status}`);
+  return j || {};
+}
+// Emplacements occupés (en attente que ceux en cours d'écriture se libèrent, au plus waitMs).
+export async function busySlots(port) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/slots`, { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return null;
+    return (await r.json()).filter((s) => s.is_processing).map((s) => s.id);
+  } catch { return null; }
+}
+// Écrit les emplacements non vides sur le disque. Renvoie [{ id, file, tokens, bytes }].
+export async function saveSlots(port, n, dir, { capMib = 4096, log = () => {} } = {}) {
+  const out = []; let total = 0;
+  for (let i = 0; i < n; i++) {
+    const file = fileOf(i); const full = path.join(dir, file);
+    try {
+      const r = await slotCall(port, i, 'save', file);
+      const bytes = Number(r.n_written) || (fs.existsSync(full) ? fs.statSync(full).size : 0);
+      if (!r.n_saved) { fs.rmSync(full, { force: true }); continue; }
+      if (capMib > 0 && total + bytes > capMib * 1048576) { fs.rmSync(full, { force: true }); log(`[paiz] conversation ${i} non gardée : plafond de ${capMib} Mo atteint.`); continue; }
+      total += bytes; out.push({ id: i, file, tokens: r.n_saved, bytes });
+    } catch (e) { fs.rmSync(full, { force: true }); log(`[paiz] conversation ${i} non gardée : ${e.message}`); }
+  }
+  return out;
+}
+// Recharge les états gardés dans le moteur relancé (emplacements en trop ignorés) puis efface les fichiers.
+export async function restoreSlots(port, n, dir, { log = () => {} } = {}) {
+  let names = []; try { names = fs.readdirSync(dir).filter((f) => /^paiz-slot-\d+\.bin$/.test(f)); } catch { return []; }
+  const done = [];
+  for (const f of names.sort()) {
+    const id = Number(f.match(/\d+/)[0]);
+    if (id < n) {
+      try { const r = await slotCall(port, id, 'restore', f, 120000); done.push({ id, tokens: r.n_restored || 0 }); }
+      catch (e) { log(`[paiz] conversation ${id} non rechargée : ${e.message}`); }
+    }
+    fs.rmSync(path.join(dir, f), { force: true });
+  }
+  return done;
+}
+// Ménage : états gardés d'autres modèles au-delà du plafond (les plus anciens d'abord).
+export function pruneSlotDirs(capMib) {
+  const root = SLOT_ROOT(); let dirs = [];
+  try { dirs = fs.readdirSync(root).map((d) => path.join(root, d)).filter((d) => fs.statSync(d).isDirectory()); } catch { return; }
+  const info = dirs.map((d) => { let bytes = 0; let at = 0; for (const f of fs.readdirSync(d)) { const s = fs.statSync(path.join(d, f)); bytes += s.size; at = Math.max(at, s.mtimeMs); } return { d, bytes, at }; })
+    .sort((a, b) => b.at - a.at);
+  let total = 0;
+  for (const x of info) { total += x.bytes; if (capMib > 0 && total > capMib * 1048576) for (const f of fs.readdirSync(x.d)) fs.rmSync(path.join(x.d, f), { force: true }); }
+}

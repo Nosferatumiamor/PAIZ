@@ -12,9 +12,12 @@ import { spawn } from 'node:child_process';
 import { getSetting, setSetting } from './db.js';
 import { registerChild } from './orphans.js';
 import { warmEngine } from './warm.js';
-import { isStockModel, stockConfig, stockArgs, stockPlan, stockMissingMessage, killTree, backendChoice, officialArgs, officialPlan, OFFICIAL_ENV, ramGuardMib, officialConfig } from './stockengine.js';
+import { isStockModel, stockConfig, stockArgs, stockPlan, stockMissingMessage, killTree, backendChoice, officialArgs, officialPlan, OFFICIAL_ENV, ramGuardMib, officialConfig, OFFICIAL_GEARS } from './stockengine.js';
+import { slotDirFor, saveSlots, restoreSlots as restoreSlotFiles, busySlots, cacheRamMib, slotSaveMib, pruneSlotDirs } from './slotstate.js';
 
 // mêmes profils que scripts/run-npc-server.ps1 du dépôt WeightStream
+// modes adaptatifs : ceux où la vitesse (1 à 6) se règle
+const ADAPTIVE = new Set(['partage', 'paliers', 'tache', 'fond']);
 export const PROFILES = {
   eco: ['--ws-ram-mib', '700', '--cache-mib', '512'],
   leger: ['--ws-ram-mib', '700', '--cache-mib', '1500'], // mesuré 19/11 (Gemma 4 26B, 1 conversation, texte identique) : 0,7/0,5 2,1 tok/s ; 0,7/1 3,1 ; 0,7/1,5 3,7 (VRAM 5,1 Go, RAM du moteur 2,9 Go) ; 0,7/2 4,4 ; 1,5/0,7 3,1 ; 2/0,5 3,2 : c'est le cache VRAM qui fait la vitesse, pas la RAM
@@ -165,6 +168,14 @@ function pushLog(buf) {
 }
 
 export const currentModel = () => (current ? { path: current.path, assetId: current.assetId } : null);
+// Moteur llama.cpp officiel en marche (le relais y applique sa propre reprise des réponses coupées, voir proxy.js)
+export const isOfficial = () => !!current?.official;
+// Le moteur est-il prêt à reprendre une réponse (chargé, conversations rechargées) ?
+let stopping = false; // arrêt en cours (conversations en cours d'écriture) : le relais attend le moteur suivant
+export const engineReady = () => !!current?.loadedAt && !stopping;
+// Avant un arrêt du moteur officiel : le relais coupe les réponses en cours (elles reprendront après) pour que leurs conversations soient gardées.
+const beforeStopHooks = new Set();
+export const onBeforeOfficialStop = (fn) => { beforeStopHooks.add(fn); return () => beforeStopHooks.delete(fn); };
 
 export async function engineHealth(cfg) {
   try {
@@ -240,12 +251,25 @@ export async function startAux(db, { asset, cacheMib = 1500, ramMib = 2000, ctx 
   auxCur = { assetId: asset.id, path: asset.abs_path, port, cacheMib, startedAt: Date.now() };
   return auxCur;
 }
-export async function stopEngine() {
+// Garde les conversations du moteur officiel sur le disque avant son arrêt (rechargées au prochain lancement du même modèle).
+async function keepOfficialSlots(db) {
+  if (!current?.official || !current.slotDir || !proc || proc.exitCode !== null || !current.loadedAt) return;
+  if (db && String(getSetting(db, 'engine.keepThreads', 1)) === '0') return;
+  for (const fn of beforeStopHooks) { try { fn(); } catch { /* sans effet */ } }
+  for (let i = 0; i < 40; i++) { const b = await busySlots(current.port); if (!b || !b.length) break; await new Promise((r) => setTimeout(r, 250)); }
+  const t0 = Date.now();
+  const kept = await saveSlots(current.port, current.slots, current.slotDir, { capMib: db ? slotSaveMib(db) : 4096, log: pushLog });
+  if (kept.length) pushLog(`[paiz] ${kept.length} conversation(s) gardée(s) (${kept.reduce((n, k) => n + k.tokens, 0)} jetons, ${Math.round(kept.reduce((n, k) => n + k.bytes, 0) / 1048576)} Mo) en ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
+  if (db) pruneSlotDirs(slotSaveMib(db));
+}
+export async function stopEngine(db = null) {
+  stopping = true;
+  try { await keepOfficialSlots(db); } catch (e) { pushLog(`[paiz] conversations non gardées : ${e.message}`); }
   if (proc && proc.exitCode === null) {
     if (current?.backend === 'stock') killTree(proc); else proc.kill();
     await new Promise((r) => setTimeout(r, current?.backend === 'stock' ? 1500 : 300));
   }
-  proc = null; current = null;
+  proc = null; current = null; stopping = false;
 }
 
 // Lance le moteur sur un fichier GGUF (chemin absolu). Un seul modèle chaud à la fois : on arrête l'ancien.
@@ -297,7 +321,7 @@ export async function startEngine(db, { asset, profile, ctx, slots }) {
   if (!lossy && LOSSY_PROFILES[prof]) prof = cfg.profile !== 'extralight' ? cfg.profile : 'normal';
   if (!PROFILES[prof]) throw new Error(`Profil inconnu : ${prof}`);
   const modelPath = asset.abs_path;
-  await stopEngine();
+  await stopEngine(db);
   lastLog = [];
   const args = ['-m', modelPath, '--port', String(cfg.port), '-c', String(ctx || cfg.ctx), '--slots', String(slots || cfg.slots), ...PROFILES[prof]];
   // Cache de fenêtre réduit (couches à fenêtre glissante de Gemma & co) : −4 Go de VRAM à 2 conversations, texte identique, mesuré. Réglage engine.swaFull=1 pour l'ancien comportement.
@@ -353,10 +377,13 @@ async function startStock(db, { asset, profile, ctx, slots, official = false }) 
   let prof = PROFILES[profile || cfg.profile] && !LOSSY_PROFILES[profile || cfg.profile] ? (profile || cfg.profile) : 'normal';
   if (official && isLossyFile(asset.abs_path)) prof = 'extralight'; // version allégée : son seul mode, comme sur notre moteur
   const plan = official ? officialPlan(prof) : stockPlan(prof);
-  await stopEngine();
+  await stopEngine(db);
   lastLog = [];
   Object.assign(guardState, { tripped: false, at: null, freeMib: null });
-  const args = official ? officialArgs(db, { model: asset.abs_path, port: cfg.port, ctx: ctx || cfg.ctx, slots: slots || cfg.slots, profile: prof })
+  // vitesse (1 à 6) : seulement pour les modes adaptatifs, comme sur notre moteur (l'écran Travail ne la propose que là)
+  const gear = official && ADAPTIVE.has(prof) ? Number(getSetting(db, 'work.gear', 0)) || 0 : 0;
+  const slotDir = official ? slotDirFor(asset.abs_path) : null;
+  const args = official ? officialArgs(db, { model: asset.abs_path, port: cfg.port, ctx: ctx || cfg.ctx, slots: slots || cfg.slots, profile: prof, gear, slotDir, cacheRam: cacheRamMib(db) })
     : stockArgs(db, { model: asset.abs_path, port: cfg.port, ctx: ctx || cfg.ctx, slots: slots || cfg.slots });
   if (cfg.extraArgs) args.push(...String(cfg.extraArgs).split(/\s+/).filter(Boolean));
   let exe = sc.exe; let full = args;
@@ -369,7 +396,7 @@ async function startStock(db, { asset, profile, ctx, slots, official = false }) 
   guardRam(db, proc);
   proc.stdout.on('data', pushLog); proc.stderr.on('data', pushLog);
   proc.on('exit', () => { proc = null; current = null; });
-  current = { assetId: asset.id, path: asset.abs_path, profile: prof, backend: 'stock', official, tier: plan.tier, tierLabel: plan.label, slots: Number(slots || cfg.slots), port: cfg.port, startedAt: new Date().toISOString(), loadedAt: null };
+  current = { assetId: asset.id, path: asset.abs_path, profile: prof, backend: 'stock', official, gear, slotDir, ctx: Number(ctx || cfg.ctx), tier: plan.tier, tierLabel: gear ? `cache d'experts ${(OFFICIAL_GEARS[gear] / 1024).toFixed(1).replace('.', ',')} Go en VRAM (vitesse ${gear}), lecture directe du disque` : plan.label, slots: Number(slots || cfg.slots), port: cfg.port, startedAt: new Date().toISOString(), loadedAt: null };
   setSetting(db, 'engine.profile', prof);
   try { logUse(db, asset, official ? 'PAIZ · moteur llama.cpp' : 'PAIZ · moteur secondaire', `profil ${prof} (${plan.label})`); } catch { /* suivi sans effet sur le lancement */ }
   setSetting(db, 'work.lastAsset', asset.id);
@@ -378,6 +405,11 @@ async function startStock(db, { asset, profile, ctx, slots, official = false }) 
   (async () => {
     for (let i = 0; i < 1200 && proc === mine; i++) { if (await engineHealth(cfg)) break; await new Promise((r) => setTimeout(r, 500)); }
     if (proc !== mine || current !== cur) return;
+    if (official && slotDir) {
+      const back = await restoreSlotFiles(cfg.port, cur.slots, slotDir, { log: pushLog });
+      if (back.length) pushLog(`[paiz] ${back.length} conversation(s) rechargée(s) (${back.reduce((n, b) => n + b.tokens, 0)} jetons) : pas de relecture du prompt.`);
+      if (proc !== mine || current !== cur) return;
+    }
     cur.loadedAt = Date.now();
     const took = (cur.loadedAt - Date.parse(cur.startedAt)) / 1000;
     pushLog(`[paiz] modèle chargé en ${Math.round(took)} s.`);
@@ -400,6 +432,12 @@ export async function setEngineGear(db, gear) {
   const g = Math.max(0, Math.min(6, Math.round(Number(gear) || 0)));
   setSetting(db, 'work.gear', g);
   const cfg = engineConfig(db);
+  // moteur officiel : la taille du cache se fixe au démarrage, donc redémarrage éclair (≈ 10 s, conversations gardées, réponse en cours reprise)
+  if (current?.official && ADAPTIVE.has(current.profile) && (current.gear || 0) !== g) {
+    const asset = getAsset(db, current.assetId) || { id: current.assetId, abs_path: current.path };
+    { pushLog(`[paiz] vitesse ${g || 'auto'} : redémarrage éclair du moteur (conversations gardées).`); await startStock(db, { asset, profile: current.profile, ctx: current.ctx, slots: current.slots, official: true }); }
+    return g;
+  }
   if (current?.backend !== 'stock' && await engineHealth(cfg)) { try { await enginePost(cfg.port, '/api/resources', { gear: g }); } catch (e) { throw new Error(`Le moteur a refusé la vitesse : ${e.message}`); } }
   return g;
 }

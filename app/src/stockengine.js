@@ -3,8 +3,8 @@
 // RTX 3060, machine chargée) : en lecture directe du disque (`-lm mmap` + LLAMA_MOE_CACHE_DIRECT_IO=1) il prend aussi peu de RAM que
 // notre moteur (3-4 Go), génère aussi vite ou plus vite, avec 2-3 Go de VRAM de moins. JAMAIS avec ses réglages par défaut sous
 // Windows : il épingle alors en RAM jusqu'à la moitié de la mémoire (machine à 1,8 Go libres, probable cause d'un plantage du PC).
-// Ce que seul notre moteur fait encore (reprise d'une génération coupée `ws_job`, fils endormis des PNJ, vitesse réglable à chaud) :
-// réglage engine.backend=weightstream. Inkling 2 (`inkling2_loop`) garde ses réglages mesurés à part (ci-dessous).
+// Reprise d'une réponse coupée, conversations gardées et vitesse : refaites par PAIZ au-dessus de ce moteur (proxy.js « officialStream »,
+// slotstate.js, setEngineGear : redémarrage éclair). Inkling 2 (`inkling2_loop`) garde ses réglages mesurés à part (ci-dessous).
 // Réglages mesurés le 25/11/2026 sur Inkling 2 Mini (Q4, 16,6 Go ; RTX 3060 12 Go ; 32 Go de RAM ; modèle sur NVMe) :
 //  - `--cpu-moe` : les experts (97 % du modèle) restent en RAM, mappés depuis le SSD (pages récupérables par Windows) ;
 //  - `--no-op-offload` : sans lui, llama.cpp réserve ≈ 7 Go de VRAM de calcul pour envoyer les experts au GPU ; avec, la VRAM tombe de
@@ -83,10 +83,16 @@ export const officialPlan = (profile) => {
 // Lecture directe des experts (pas de projection du fichier en RAM, pas d'épinglage) : obligatoire, voir plus haut.
 // LLAMA_NO_PREFETCH : notre ajout à llama.cpp (sans effet sur un llama.cpp non modifié) : pas de préchargement du fichier entier au démarrage.
 export const OFFICIAL_ENV = { LLAMA_MOE_CACHE_DIRECT_IO: '1', LLAMA_NO_PREFETCH: '1' };
-export function officialArgs(db, { model, port, ctx, slots, profile }) {
+// Vitesse (1 à 6) sur ce moteur : taille du cache d'experts en VRAM, appliquée par un redémarrage éclair (conversations gardées, voir slotstate.js).
+export const OFFICIAL_GEARS = { 1: 512, 2: 1500, 3: 2500, 4: 4000, 5: 5000, 6: 7000 };
+export function officialArgs(db, { model, port, ctx, slots, profile, gear = 0, slotDir = null, cacheRam = 1024 }) {
   const c = officialConfig(db); const p = officialPlan(profile);
+  const cacheMib = OFFICIAL_GEARS[gear] || p.cacheMib;
   const a = ['-m', model, '--host', '127.0.0.1', '--port', String(port), '-c', String(ctx), '-np', String(slots || 1), '-ngl', '99',
-    '-cmoe', '-lm', 'mmap', '--moe-cache-mib', String(p.cacheMib), '-b', String(p.ub), '-ub', String(p.ub), '--no-webui'];
+    '-cmoe', '-lm', 'mmap', '--moe-cache-mib', String(cacheMib), '-b', String(p.ub), '-ub', String(p.ub), '--no-webui',
+    // cache de conversations en RAM plafonné (llama.cpp prend 8 Go par défaut : contraire à la sobriété)
+    '--cache-ram', String(cacheRam)];
+  if (slotDir) a.push('--slot-save-path', slotDir);
   if (!c.reasoning) a.push('--reasoning-budget', '0');
   return a;
 }

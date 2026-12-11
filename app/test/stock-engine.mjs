@@ -61,6 +61,14 @@ assert.equal(S.officialPlan('inconnu').cacheMib, S.officialPlan('normal').cacheM
 assert.equal(S.OFFICIAL_ENV.LLAMA_MOE_CACHE_DIRECT_IO, '1');
 for (const name of Object.keys(E.PROFILES)) assert.ok(S.officialPlan(name).cacheMib > 0, name);
 assert.equal(S.ramGuardMib(db), 2048);
+// cache de conversations en RAM plafonné, sauvegarde des conversations, vitesse = taille du cache (redémarrage éclair)
+assert.equal(oa[oa.indexOf('--cache-ram') + 1], '1024', 'jamais les 8 Go par défaut de llama.cpp');
+assert.ok(!oa.includes('--slot-save-path'));
+const og = S.officialArgs(db, { model: 'C:/m/gem.gguf', port: 8770, ctx: 16384, slots: 2, profile: 'partage', gear: 6, slotDir: 'C:/d/slots', cacheRam: 512 });
+assert.equal(og[og.indexOf('--moe-cache-mib') + 1], String(S.OFFICIAL_GEARS[6]));
+assert.equal(og[og.indexOf('--slot-save-path') + 1], 'C:/d/slots');
+assert.equal(og[og.indexOf('--cache-ram') + 1], '512');
+assert.equal(S.officialArgs(db, { model: 'm', port: 1, ctx: 1, profile: 'partage', gear: 0 })[S.officialArgs(db, { model: 'm', port: 1, ctx: 1, profile: 'partage', gear: 0 }).indexOf('--moe-cache-mib') + 1], String(S.officialPlan('partage').cacheMib));
 assert.equal((await E.engineStatus(db)).backend, 'officiel');
 console.log('stock-engine (officiel par défaut) : OK');
 const es = E.setEngineSettings(db, { backend: 'weightstream', ramGuardMib: 4096 });

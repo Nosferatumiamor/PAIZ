@@ -3,7 +3,7 @@
 import { logUseByPath, programOf } from './usage.js';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { engineConfig, currentModel, auxPort } from './engine.js';
+import { engineConfig, currentModel, auxPort, isOfficial, engineReady, onBeforeOfficialStop } from './engine.js';
 import { capturePrefix } from './warm.js';
 import { getSetting } from './db.js';
 import { describeImage } from './eye.js';
@@ -158,10 +158,20 @@ async function jobCtl(track, what, { force = false } = {}) {
   }
   return false;
 }
+// Moteur llama.cpp officiel (pas de travaux reprenables côté moteur) : la reprise est faite ici. Pause = la réponse en cours est coupée
+// côté moteur (llama.cpp garde sa conversation en cache), la connexion du client reste ouverte ; reprise = la même requête est renvoyée
+// avec le texte déjà transmis en début de réponse (« prefill »), le moteur continue exactement après sans relire le prompt.
+function officialPause(a) {
+  if (relay.paused) { a.pausedAt = Date.now(); a.job = { status: 'paused', n_generated: a.outTok }; a.cut = true; try { a.cancel(); } catch { /* déjà coupé */ } }
+  else if (a.job?.status === 'paused') { a.resuming = true; a.resumeAt = Date.now(); a.resumedTook = null; a.job = { status: 'running', n_generated: a.outTok }; }
+}
+// arrêt du moteur officiel pour un redémarrage éclair (vitesse, mode, slots) : les réponses en cours sont coupées puis reprises après
+onBeforeOfficialStop(() => { for (const a of relay.active.values()) if (a.official && !a.aborted) { a.cut = true; try { a.cancel(); } catch { /* déjà coupé */ } } });
 export function relayPause(on) {
   const was = relay.paused;
   relay.paused = !!on;
   for (const a of relay.active.values()) {
+    if (a.official) { if (a.state !== 'interrompu' || a.job?.status === 'paused') officialPause(a); continue; }
     if (!a.jobId || a.state === 'interrompu') continue;
     if (relay.paused && !was) { a.pausedAt = Date.now(); jobCtl(a, 'pause').catch(() => {}); }
     else if (!relay.paused && (was || a.job?.status === 'paused')) { a.resuming = true; a.resumeAt = Date.now(); a.resumedTook = null; a.tokAtResume = a.job?.n_generated ?? 0; jobCtl(a, 'resume').catch(() => {}); }
@@ -317,11 +327,14 @@ export async function proxyV1(db, req, res, pathname, search) {
   // « mule » = le modèle des tâches de fond (second moteur) : envoyé à son port, hors de l'aperçu et du suivi de la discussion
   let mule = false; if (req.method === 'POST' && pathname.endsWith('/chat/completions')) { try { mule = JSON.parse(body.toString('utf8')).model === 'mule'; } catch { /* corps non JSON */ } }
   const upPort = mule ? auxPort(db) : cfg.port;
+  const official = !mule && isOfficial();
+  let offBody = null; // moteur officiel : la requête d'origine, renvoyée avec le texte déjà transmis si la réponse est coupée
   if (!mule && req.method === 'POST' && pathname.endsWith('/chat/completions')) {
     // chat en flux = travail reprenable côté moteur : identifiant = empreinte du contenu (la même requête rejouée retrouve le même travail)
     try {
       const j = JSON.parse(body.toString('utf8'));
-      if (j.stream && getSetting(db, 'engine.resumable', true) !== false) {
+      if (official) { if (j.stream && getSetting(db, 'engine.resumable', true) !== false && Array.isArray(j.messages)) offBody = j; }
+      else if (j.stream && getSetting(db, 'engine.resumable', true) !== false) {
         j.ws_job = `p${crypto.createHash('sha1').update(body).digest('hex').slice(0, 24)}`;
         j.ws_checkpoint_s = Number(getSetting(db, 'engine.checkpointS', 60)) || 60;
         jobBody = j; body = Buffer.from(JSON.stringify(j));
@@ -329,7 +342,7 @@ export async function proxyV1(db, req, res, pathname, search) {
     } catch { /* corps non JSON */ }
     if (!(await waitGate(res))) return;
     let maxTok = 4096; try { const j = JSON.parse(body.toString('utf8')); maxTok = Number(j.max_tokens || j.max_completion_tokens) || 4096; } catch { /* corps non JSON */ }
-    track = { text: '', tool: '', id: ++relay.seq, promptTok: Math.round(body.length / 3.4), maxTok, outTok: 0, upAt: Date.now(), firstAt: 0, aborted: false, cancel: () => {}, jobId: jobBody?.ws_job || null, state: 'run', sentBytes: 0, job: null };
+    track = { text: '', tool: '', id: ++relay.seq, promptTok: Math.round(body.length / 3.4), maxTok, outTok: 0, upAt: Date.now(), firstAt: 0, aborted: false, cancel: () => {}, jobId: jobBody?.ws_job || null, state: 'run', sentBytes: 0, job: null, official: !!offBody, sentText: '' };
     relay.active.set(track.id, track);
   }
   const finish = () => {
@@ -371,6 +384,7 @@ export async function proxyV1(db, req, res, pathname, search) {
     res.on('close', () => { clientGone = true; try { cur.cancel(); } catch { /* déjà fermé */ } });
     // Le moteur est tombé en cours de route : on garde la connexion d'OpenCode ouverte et on se rattache au même travail (même requête,
     // sans le texte déjà transmis) dès que le moteur répond de nouveau.
+    if (track?.official) { await officialStream(res, track, offBody, cur, filter, { pathname, search, port: cfg.port, isGone: () => clientGone, setCur: (u) => { cur = u; } }); return; }
     const waitReattach = async () => {
       track.state = 'interrompu'; track.interruptedAt = Date.now(); track.job = null;
       let lastPing = 0;
@@ -432,4 +446,77 @@ export async function proxyV1(db, req, res, pathname, search) {
   if (ct.includes('json')) { try { out = JSON.stringify(cleanJsonBody(JSON.parse(text))); } catch { /* renvoyé tel quel */ } }
   res.writeHead(up.status, { 'Content-Type': ct || 'application/json' });
   res.end(out);
+}
+
+// ---- Flux d'une réponse du moteur officiel, avec reprise ----
+// Les appels d'outils sont retenus jusqu'à la fin de la réponse (un appel d'outil n'a de sens qu'entier ; notre moteur faisait de même) :
+// si la réponse est coupée pendant un appel d'outil, rien n'en a été transmis et le moteur le réécrit en entier.
+export function prefillBody(orig, sent, sentTok = 0) {
+  const j = { ...orig, messages: orig.messages.map((m) => ({ ...m })) };
+  if (!sent) return j;
+  // la limite de longueur vaut pour toute la réponse : on retire ce qui est déjà écrit
+  for (const k of ['max_tokens', 'max_completion_tokens']) if (Number(j[k]) > 0) j[k] = Math.max(1, Number(j[k]) - sentTok);
+  const last = j.messages[j.messages.length - 1];
+  if (last && last.role === 'assistant' && typeof last.content === 'string' && !last.tool_calls) last.content += sent;
+  else j.messages.push({ role: 'assistant', content: sent });
+  return j;
+}
+async function officialStream(res, track, orig, first, filter, { pathname, search, port, isGone, setCur }) {
+  let up = first; let sawDone = false; let failedMsg = null; let lastPing = 0; let resumed = false;
+  for (;;) {
+    let tail = ''; const dec = new TextDecoder(); let held = []; let holding = false; let skipRole = resumed;
+    try {
+      for await (const chunk of up.body) {
+        tail += dec.decode(chunk, { stream: true });
+        let i;
+        while ((i = tail.indexOf('\n\n')) >= 0) {
+          const evt = tail.slice(0, i); tail = tail.slice(i + 2);
+          if (evt.startsWith('data: [DONE]')) { sawDone = true; for (const h of held) res.write(`${filter(h)}\n\n`); held = []; res.write(`${evt}\n\n`); continue; }
+          let d = null; if (evt.startsWith('data: {')) { try { d = JSON.parse(evt.slice(6)); } catch { /* pas du JSON */ } }
+          const delta = d?.choices?.[0]?.delta;
+          if (delta) {
+            if (!track.firstAt) track.firstAt = Date.now();
+            if (track.resuming) { track.resuming = false; track.resumedTook = (Date.now() - track.resumeAt) / 1000; }
+            if (typeof delta.content === 'string') track.text = (track.text + delta.content).slice(-30000);
+            const fn = delta.tool_calls?.[0]?.function; if (fn?.name) track.tool = fn.name;
+            if (evt.includes('"content"') || evt.includes('tool_calls')) track.outTok++;
+            if (skipRole && Object.keys(delta).every((k) => k === 'role' || (k === 'content' && !delta.content))) { skipRole = false; continue; } // « role » déjà envoyé avant la coupure
+            skipRole = false;
+            if (delta.tool_calls) holding = true;
+            if (holding) { held.push(evt); continue; }
+            if (typeof delta.content === 'string') { track.sentText += delta.content; if (delta.content) track.sentTok = (track.sentTok || 0) + 1; }
+          } else if (holding) { held.push(evt); continue; }
+          res.write(`${filter(evt)}\n\n`);
+        }
+      }
+      if (tail.trim() && !holding) res.write(`${filter(tail)}\n\n`);
+    } catch { /* coupé : moteur arrêté, redémarré ou mis en pause */ }
+    if (!sawDone && !track.aborted && !isGone()) console.log(`[paiz] réponse coupée après ${track.sentTok || 0} jetons (${relay.paused ? 'pause' : 'moteur arrêté ou redémarré'}).`);
+    if (sawDone || track.aborted || isGone()) break;
+    // attente du moteur (redémarrage éclair, relance par l'utilisateur, fin de pause) puis renvoi de la requête avec le texte déjà transmis
+    track.state = track.cut || relay.paused ? track.state : 'interrompu'; if (track.state === 'interrompu') track.interruptedAt = Date.now();
+    track.cut = false; up = null;
+    for (;;) {
+      if (track.aborted || isGone()) break;
+      if (Date.now() - lastPing > 8000) { try { res.write(': paiz-attente\n\n'); } catch { /* client parti */ } lastPing = Date.now(); }
+      if (!relay.paused && isOfficial() && engineReady()) {
+        try {
+          const u = await upstream(port, `${pathname}${search || ''}`, 'POST', { 'Content-Type': 'application/json' }, Buffer.from(JSON.stringify(prefillBody(orig, track.sentText, track.sentTok || 0))));
+          if (u.status === 200 && u.ctype.includes('text/event-stream')) {
+            console.log(`[paiz] réponse reprise après ${track.sentTok || 0} jetons déjà transmis.`); track.resumes = (track.resumes || 0) + 1;
+            up = u; setCur(u); track.cancel = () => { try { u.cancel(); } catch { /* fermé */ } };
+            track.state = 'run'; if (!track.resumeAt || !track.resuming) { track.resuming = true; track.resumeAt = Date.now(); track.resumedTook = null; }
+            track.job = null; break;
+          }
+          const t = await u.text(); failedMsg = (() => { try { return JSON.parse(t).error?.message; } catch { return null; } })() || `Le moteur a refusé la reprise (${u.status}).`;
+          if (u.status >= 400 && u.status < 500) break;
+        } catch { /* moteur pas encore là */ }
+      }
+      await sleep(500);
+    }
+    if (!up) break;
+    resumed = true; failedMsg = null;
+  }
+  if (!sawDone && !isGone() && !track.aborted) { try { res.write(`data: ${JSON.stringify({ error: { message: failedMsg || 'Flux interrompu' } })}\n\n`); } catch { /* client parti */ } }
+  res.end();
 }

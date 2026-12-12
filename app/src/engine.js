@@ -392,15 +392,16 @@ async function startStock(db, { asset, profile, ctx, slots, official = false }) 
     else pushLog('[paiz] ws_run_capped introuvable : le plafond de RAM n’est pas appliqué.');
   }
   const vcache = official ? (OFFICIAL_GEARS[gear] || plan.cacheMib) : 0;
-  const tier = official ? officialRamTier(db, prof, vcache, undefined, (() => { try { return Math.round(fs.statSync(asset.abs_path).size / 1048576); } catch { return 0; } })()) : { mib: 0, env: {} };
-  if (tier.mib) pushLog(`[paiz] étage RAM : ${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go${tier.exclusive ? ' (exclusif)' : ''}, rendu à la machine sous 3 Go de RAM libre.`);
+  const tier = official ? officialRamTier(db, prof, vcache, undefined, (() => { try { return Math.round(fs.statSync(asset.abs_path).size / 1048576); } catch { return 0; } })()) : { mib: 0, env: {}, args: [] };
+  if (tier.args?.length) full = [...full, ...tier.args];
+  if (tier.mib) pushLog(tier.cpu ? `[paiz] experts sur le processeur : jusqu'à ${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go de RAM, ceux déjà en RAM calculés sur place, rendus à la machine sous 3 Go de RAM libre.` : `[paiz] étage RAM : ${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go${tier.exclusive ? ' (exclusif)' : ''}, rendu à la machine sous 3 Go de RAM libre.`);
   proc = spawn(exe, full, { cwd: sc.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: official ? { ...process.env, ...OFFICIAL_ENV, ...tier.env } : process.env });
   registerChild('moteur', proc, exe);
   guardRam(db, proc);
   proc.stdout.on('data', pushLog); proc.stderr.on('data', pushLog);
   proc.on('exit', () => { proc = null; current = null; });
   current = { assetId: asset.id, path: asset.abs_path, profile: prof, backend: 'stock', official, gear, slotDir, ramTierMib: tier.mib, ctx: Number(ctx || cfg.ctx), tier: plan.tier, tierLabel: gear ? `cache d'experts ${(OFFICIAL_GEARS[gear] / 1024).toFixed(1).replace('.', ',')} Go en VRAM (vitesse ${gear}), lecture directe du disque` : plan.label, slots: Number(slots || cfg.slots), port: cfg.port, startedAt: new Date().toISOString(), loadedAt: null };
-  if (tier.mib) current.tierLabel += ` + étage RAM ${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go${tier.exclusive ? ' exclusif' : ''}`;
+  if (tier.mib) current.tierLabel += tier.cpu ? ` + experts sur le processeur (${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go de RAM)` : ` + étage RAM ${(tier.mib / 1024).toFixed(1).replace('.', ',')} Go${tier.exclusive ? ' exclusif' : ''}`;
   setSetting(db, 'engine.profile', prof);
   try { logUse(db, asset, official ? 'PAIZ · moteur llama.cpp' : 'PAIZ · moteur secondaire', `profil ${prof} (${plan.label})`); } catch { /* suivi sans effet sur le lancement */ }
   setSetting(db, 'work.lastAsset', asset.id);

@@ -95,10 +95,17 @@ export function officialRamTier(db, profile, cacheMib, freeMib = Math.round(os.f
   let mib = set === 'auto' || set == null ? (TIER_MAX[profile] ?? 4000) : Math.max(0, Number(set) || 0);
   // le moteur lui-même prend ≈ 3,5 Go ; on laisse le plancher + 1 Go de marge à la machine
   mib = Math.max(0, Math.min(mib, Math.floor((freeMib - 3500 - RAM_TIER_FLOOR_MIB - 1024) / 500) * 500));
-  if (mib < 500) return { mib: 0, exclusive: false, env: {} };
+  if (mib < 500) return { mib: 0, exclusive: false, env: {}, args: [] };
+  // Par défaut (engine.expertRam = 'cpu') : la RAM sert au processeur, qui calcule lui-même les experts qu'il a déjà en RAM
+  // (BOOST_2026-12.md §11 bis : Qwen x3 au 3e tour avec 8 Go, Gemma égal ou mieux que l'étage avec moins de RAM).
+  // 'tier' : ancien étage RAM entre le disque et la VRAM (texte identique à la version tout-carte).
+  if (getSetting(db, 'engine.expertRam', 'cpu') !== 'tier') {
+    return { mib, cpu: true, exclusive: false, args: ['--moe-cache-cpu-share', '0.5'],
+      env: { LLAMA_MOE_CPU_RAM_MIB: String(mib), LLAMA_MOE_CPU_RESIDENT: '1', LLAMA_MOE_RAM_FLOOR_MIB: String(RAM_TIER_FLOOR_MIB) } };
+  }
   // exclusif seulement pour un modèle bien plus gros que VRAM + RAM réunies (Qwen 48 Go : gagnant ; Gemma 16 Go : l'inclusif gagne)
   const exclusive = mib > cacheMib && modelMib > 2 * (mib + cacheMib);
-  return { mib, exclusive, env: { LLAMA_MOE_RAM_MIB: String(mib), LLAMA_MOE_RAM_EXCLUSIVE: exclusive ? '1' : '0', LLAMA_MOE_RAM_FLOOR_MIB: String(RAM_TIER_FLOOR_MIB) } };
+  return { mib, exclusive, args: [], env: { LLAMA_MOE_RAM_MIB: String(mib), LLAMA_MOE_RAM_EXCLUSIVE: exclusive ? '1' : '0', LLAMA_MOE_RAM_FLOOR_MIB: String(RAM_TIER_FLOOR_MIB) } };
 }
 // Vitesse (1 à 6) sur ce moteur : taille du cache d'experts en VRAM, appliquée par un redémarrage éclair (conversations gardées, voir slotstate.js).
 export const OFFICIAL_GEARS = { 1: 512, 2: 1500, 3: 2500, 4: 4000, 5: 5000, 6: 7000 };

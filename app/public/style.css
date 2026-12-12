@@ -1016,7 +1016,8 @@ tr.row-quant > td { background: rgba(251, 146, 60, .08); }
 .w-botpop input.input { width: 90px; padding: 4px 6px; }
 
 /* ---------- Accueil de « Discuter » : NEST (SALT) + projets récents (public/home.js) ---------- */
-#work-body[data-home="1"] > .work { display: none; }
+#work-body[data-home="1"] > .work { display: contents; } /* l'écran de discussion se cache, mais ses fenêtres (caractère, corbeille…) restent ouvrables depuis l'accueil */
+#work-body[data-home="1"] > .work > :not(.care-modal) { display: none; }
 #work-body:not([data-home="1"]) > .w-home { display: none; }
 .w-homebtn { width: 100%; }
 .h-home { display: flex; flex-direction: column; gap: 26px; max-width: 1280px; margin: 0 auto; padding: 6px 4px 30px; }
@@ -1076,7 +1077,8 @@ tr.row-quant > td { background: rgba(251, 146, 60, .08); }
 .h-svc { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 12px; border-radius: 12px; background: var(--panel); color: var(--muted); font-size: 13.5px; }
 
 /* ---------- Accueil épuré (zen) ---------- */
-.z-home { position: relative; max-width: 1180px; margin: 0 auto; padding: 4vh 8px 120px; display: flex; flex-direction: column; align-items: stretch; gap: 5vh; animation: z-in .7s ease-out; }
+.z-home { position: relative; max-width: 1180px; margin: 0 auto; padding: 4vh 8px 120px; display: flex; flex-direction: column; align-items: stretch; gap: 5vh; }
+.z-home.first { animation: z-in .7s ease-out; }
 @keyframes z-in { from { opacity: 0; } }
 .z-hero { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .z-logo { height: 58px; width: auto; opacity: .92; animation: z-float 7s ease-in-out infinite; }
@@ -1136,3 +1138,14 @@ tr.row-quant > td { background: rgba(251, 146, 60, .08); }
 .w-pre { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); margin-right: 6px; }
 .w-pre .z-switch { width: 38px; height: 22px; } .w-pre .z-switch i { width: 16px; height: 16px; } .w-pre .z-switch.on i { transform: translateX(16px); }
 @media (prefers-reduced-motion: reduce) { .z-peb, .z-logo, .z-hot, .z-home { animation: none; } }
+/* bulles des bots sur les projets + glisser-déposer */
+.z-pbots { flex: 1; display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; align-items: center; }
+.z-pbots img { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; cursor: grab; box-shadow: 0 0 0 2px var(--panel); transition: transform .2s, opacity .2s; touch-action: none; }
+.z-pbots img:hover { transform: scale(1.12); }
+.z-pbots img.z-leaving { opacity: .25; }
+.z-face { touch-action: none; }
+.z-ghost { position: fixed; z-index: 200; width: 56px; height: 56px; border-radius: 50%; object-fit: cover; pointer-events: none; transform: translate(-50%, -50%) scale(1.05); box-shadow: 0 10px 26px rgba(0, 0, 0, .5), 0 0 0 3px var(--accent); transition: box-shadow .2s, opacity .2s; }
+.z-ghost.out { box-shadow: 0 10px 26px rgba(0, 0, 0, .5), 0 0 0 3px #ff8a8a; opacity: .7; }
+body.z-dragging, body.z-dragging * { cursor: grabbing !important; user-select: none; }
+body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important; }
+.z-proj.z-over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); transform: scale(1.02); }

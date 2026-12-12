@@ -44,6 +44,10 @@ function paintShell() {
   <nav class="v2-subs" id="v2-subs" aria-label="Sous-sections"></nav>`;
   document.querySelectorAll('#v2-shell [data-g]').forEach((b) => { b.onclick = () => setGroup(b.dataset.g); });
   $('#v2-pill').onclick = (e) => { e.stopPropagation(); togglePop(); };
+  // le logo PAIZ ramène à l'accueil (NEST + projets), depuis n'importe quel écran
+  const logo = $('.v2-logo'); logo.title = 'Accueil'; logo.setAttribute('role', 'button'); logo.tabIndex = 0;
+  logo.onclick = () => { setGroup('chat'); window.paizHome?.(); };
+  logo.onkeydown = (e) => { if (e.key === 'Enter') logo.onclick(); };
   $('#v2-lang').onclick = () => setLang(getLang() === 'en' ? 'fr' : 'en');
 }
 

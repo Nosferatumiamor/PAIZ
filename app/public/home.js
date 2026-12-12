@@ -27,8 +27,8 @@ export function initHome(ctx) {
     for (const d of S.projects) if (!ctx.inTrash(d)) row(d);
     for (const x of S.sessions) { const d = x.location?.directory; if (!d || ctx.inTrash(d) || ctx.sessTrashed(x.id)) continue; const r = row(d); r.ss.push(x); r.at = Math.max(r.at, x.time?.updated || 0); }
     for (const r of rows.values()) {
-      const th = H.meta.get(norm(r.dir))?.threads || {};
-      for (const x of r.ss) for (const b of th[x.id]?.bots || []) r.bots.add(b);
+      const m = H.meta.get(norm(r.dir)) || {}; const th = m.threads || {};
+      for (const b of m.bots || []) r.bots.add(b); // bots posés sur le projet (glisser-déposer)
       r.live = r.ss.filter((x) => !th[x.id]?.archived).length;
     }
     return [...rows.values()].sort((a, b) => b.at - a.at);
@@ -67,23 +67,23 @@ export function initHome(ctx) {
     const st = saltState(b);
     const key = b.hotkey ? `<span class="h-key ${b.awake ? 'on' : ''}" title="${b.awake ? 'Raccourci actif' : 'Raccourci inactif tant que le SALT dort'}">⌨ ${esc(b.hotkey)}</span>` : '';
     return `<div class="z-peb ${st.k}" style="--d:${(i * 0.7) % 4}s">
-      <button class="z-face" data-talk="${esc(b.id)}" title="Parler avec ${esc(b.name)}"><img src="/v2/faces/${esc(faceOf(b.id))}-${st.k === 'work' ? 'souriant' : 'normal'}.webp" alt="">${st.k === 'sleep' ? '<span class="h-zz">z<small>z</small></span>' : ''}</button>
+      <button class="z-face" data-bot="${esc(b.id)}" title="${esc(b.name)} : clic = sa fiche · clic maintenu = le poser sur un projet"><img src="/v2/faces/${esc(faceOf(b.id))}-${st.k === 'work' ? 'souriant' : 'normal'}.webp" alt="">${st.k === 'sleep' ? '<span class="h-zz">z<small>z</small></span>' : ''}</button>
       <div class="z-pname"><i></i>${esc(b.name)}</div>
       ${st.k === 'work' ? `<div class="h-track" title="${esc(st.what)}"><div class="h-fill ${st.pct == null ? 'ind' : ''}" style="width:${st.pct ?? 35}%"></div></div>` : ''}
       <div class="z-more"><div class="z-role">${esc(b.role)}</div><div class="z-st">${esc(st.label)}${st.k === 'work' ? ` · ${esc(st.what)}` : ''}${key}</div>
-        <div class="z-btns"><button class="btn small" data-wake="${esc(b.id)}">${b.awake ? 'Endormir' : 'Réveiller'}</button><button class="btn small ghost" data-setup="${esc(b.id)}" title="Caractère, visage et voix">⚙</button></div></div>
+        <div class="z-btns"><button class="btn small primary" data-talk="${esc(b.id)}">Parler</button><button class="btn small" data-wake="${esc(b.id)}">${b.awake ? 'Endormir' : 'Réveiller'}</button><button class="btn small ghost" data-setup="${esc(b.id)}" title="Caractère, visage et voix">⚙</button></div></div>
     </div>`;
   }
 
   // ------------------------------------------------------------ projets
   function projCard(r) {
-    const S = getS(); const bots = [...r.bots].slice(0, 5); const sel = norm(r.dir) === norm(H.sel); const hot = norm(r.dir) === norm(preDir());
+    const S = getS(); const bots = [...r.bots].slice(0, 8); const sel = norm(r.dir) === norm(H.sel); const hot = norm(r.dir) === norm(preDir());
     const n = S.st?.oc?.running ? ` · ${r.live} fil${r.live > 1 ? 's' : ''}` : '';
     return `<div class="z-proj ${sel ? 'sel' : ''} ${hot ? 'hot' : ''}" data-pick="${esc(r.dir)}" title="${esc(r.dir)}" tabindex="0">
       ${hot ? '<span class="z-hot" title="Projet en pré-chauffe">♨</span>' : ''}
       <div class="z-ptitle">${esc(nameOf(r.dir))}</div>
       <div class="z-pmeta">${esc(when(r.at))}${n}</div>
-      <div class="z-pfoot"><div class="h-pbots">${bots.map((b) => `<img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" title="${esc(H.salts?.bots.find((x) => x.id === b)?.name || b)}">`).join('')}</div><button class="btn small primary z-open" data-open="${esc(r.dir)}">Ouvrir</button></div>
+      <div class="z-pfoot"><div class="z-pbots">${bots.map((b) => `<img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false" data-pbot="${esc(b)}" data-from="${esc(r.dir)}" title="${esc(H.salts?.bots.find((x) => x.id === b)?.name || b)} : glisser hors du projet pour l'enlever, sur un autre pour l'y déplacer">`).join('')}</div><button class="btn small primary z-open" data-open="${esc(r.dir)}">Ouvrir</button></div>
     </div>`;
   }
   function dropHtml(list) {
@@ -97,14 +97,14 @@ export function initHome(ctx) {
   }
 
   function render(force) {
-    const S = getS(); if (!el) return;
+    const S = getS(); if (!el || H.drag) return; // pas de redessin pendant un glisser-déposer
     const list = projects(); const bots = H.salts?.bots || [];
     if (!H.sel || !list.some((r) => norm(r.dir) === norm(H.sel))) H.sel = (preDir() && list.find((r) => norm(r.dir) === norm(preDir()))?.dir) || list[0]?.dir || '';
     const sig = JSON.stringify([bots, list.map((r) => [r.dir, r.at, r.live, [...r.bots]]), H.tasks.map((t) => [t.id, t.status, t.outTok]), S.st?.relay?.active?.phase || '', !!S.st?.oc?.running, H.q, H.drop, H.all, H.sel, preDir()]);
     if (!force && sig === H.sig) return; H.sig = sig;
     const keepFocus = document.activeElement?.id === 'h-q'; const pos = keepFocus ? document.activeElement.selectionStart : 0;
     const selName = H.sel ? nameOf(H.sel) : ''; const on = !!H.sel && norm(H.sel) === norm(preDir());
-    el.innerHTML = `<div class="z-home">
+    el.innerHTML = `<div class="z-home${H.shown ? '' : ' first'}">
       <header class="z-hero"><img class="z-logo" src="/v2/logo.webp" alt=""><h1 class="z-title">PA<b>IZ</b></h1>
         <nav class="z-nav"><button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
       <section class="z-nest" aria-label="NEST">
@@ -118,6 +118,7 @@ export function initHome(ctx) {
       </section>
       ${H.sel ? `<div class="z-preheat"><span class="z-prel"><b>Pré-chauffe</b><small>${on ? `prête pour ${esc(selName)}` : preDir() ? `sur ${esc(nameOf(preDir()))} · basculer vers ${esc(selName)}` : esc(selName)}</small></span>${switchHtml('h-pre', on, on ? 'Couper la pré-chauffe' : `Pré-chauffer ${selName} (un seul projet à la fois)`)}</div>` : ''}
     </div>`;
+    H.shown = true;
     const qi = el.querySelector('#h-q');
     if (keepFocus) { qi.focus(); qi.setSelectionRange(pos, pos); }
     qi.onfocus = () => { if (!H.drop) { H.drop = true; render(true); } };
@@ -138,8 +139,48 @@ export function initHome(ctx) {
       c.onkeydown = (e) => { if (e.key === 'Enter') openProject(c.dataset.pick); };
     });
     el.querySelectorAll('[data-wake]').forEach((b) => { b.onclick = async () => { const bot = bots.find((x) => x.id === b.dataset.wake); try { H.salts = await call('/api/salt', 'POST', { id: bot.id, patch: { awake: !bot.awake } }); say(bot.awake ? `${bot.name} s'endort.` : `${bot.name} est réveillé.`); } catch (er) { say(er.message, 'error'); } render(true); }; });
+    el.querySelectorAll('[data-bot]').forEach((b) => { b.onpointerdown = (e) => grab(e, b.dataset.bot, '', b.querySelector('img')?.src); });
+    el.querySelectorAll('[data-pbot]').forEach((b) => { b.onpointerdown = (e) => { e.stopPropagation(); grab(e, b.dataset.pbot, b.dataset.from, b.src); }; b.onclick = (e) => e.stopPropagation(); });
     el.querySelectorAll('[data-setup]').forEach((b) => { b.onclick = () => openPersona(b.dataset.setup); });
     el.querySelectorAll('[data-talk]').forEach((b) => { b.onclick = () => ctx.talkTo(b.dataset.talk, H.sel || list[0]?.dir || ''); });
+  }
+  // ------------------------------------------------------------ glisser-déposer des bots
+  // Depuis le NEST : clic court = fiche du bot ; clic maintenu (ou glissé) = poser sa bulle sur un projet (on peut le poser sur plusieurs).
+  // Depuis la bulle d'un projet : glisser sur un autre projet = déplacer (pas de copie) ; lâcher hors des projets = l'enlever.
+  function grab(e, bot, from, src) {
+    if (e.button !== 0) return; e.preventDefault();
+    const x0 = e.clientX; const y0 = e.clientY; let ghost = null; let over = null;
+    const start = () => {
+      if (H.drag) return; H.drag = { bot, from };
+      ghost = document.createElement('img'); ghost.className = 'z-ghost'; ghost.src = src || `/v2/faces/${faceOf(bot)}-normal.webp`; document.body.appendChild(ghost);
+      document.body.classList.add('z-dragging'); move({ clientX: x0, clientY: y0 });
+      if (from) el.querySelectorAll(`[data-pbot="${CSS.escape(bot)}"][data-from="${CSS.escape(from)}"]`).forEach((i) => i.classList.add('z-leaving'));
+    };
+    const hold = setTimeout(start, 260);
+    const move = (ev) => {
+      if (!H.drag) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) { clearTimeout(hold); start(); } else return; }
+      ghost.style.left = `${ev.clientX}px`; ghost.style.top = `${ev.clientY}px`;
+      const t = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-pick]') || null;
+      if (t !== over) { over?.classList.remove('z-over'); over = t; over?.classList.add('z-over'); }
+      const out = from && !t; ghost.classList.toggle('out', !!out);
+    };
+    const up = async () => {
+      clearTimeout(hold); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+      if (!H.drag) { if (!from) openPersona(bot); return; } // clic court sur un bot du NEST : sa fiche
+      ghost?.remove(); document.body.classList.remove('z-dragging'); over?.classList.remove('z-over');
+      const to = over?.dataset.pick || ''; H.drag = null;
+      const name = H.salts?.bots.find((x) => x.id === bot)?.name || bot;
+      try {
+        if (to && from && norm(to) === norm(from)) { /* reposé au même endroit */ }
+        else if (to) {
+          if (from) await call('/api/work/projects/meta', 'POST', { dir: from, removeBot: bot });
+          await call('/api/work/projects/meta', 'POST', { dir: to, addBot: bot });
+          say(from ? `${name} passe de ${nameOf(from)} à ${nameOf(to)}.` : `${name} rejoint ${nameOf(to)}.`);
+        } else if (from) { await call('/api/work/projects/meta', 'POST', { dir: from, removeBot: bot }); say(`${name} quitte ${nameOf(from)}.`); }
+      } catch (er) { say(er.message, 'error'); }
+      await load(); render(true);
+    };
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   }
   document.addEventListener('mousedown', (e) => { if (H.drop && el?.isConnected && !e.target.closest('.h-search')) { H.drop = false; H.all = false; render(true); } });
   let busy = false;

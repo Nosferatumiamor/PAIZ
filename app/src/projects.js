@@ -36,7 +36,7 @@ export function saveProjects(db, body = {}) {
 
 // ---- métadonnées d'un projet (écran d'accueil, colonne des fils) : nom affiché, dernière activité, groupes, rangement des fils.
 // Elles vivent dans la même clé que la liste des projets ; un projet inconnu est ajouté. Rien n'est jamais supprimé d'une session OpenCode ici.
-const META = ['name', 'lastAt', 'groups', 'threads'];
+const META = ['name', 'lastAt', 'groups', 'threads', 'bots'];
 function pickMeta(p) { const o = {}; for (const k of META) if (p[k] !== undefined) o[k] = p[k]; return o; }
 const cleanId = (v) => String(v || '').replace(/[^\w.-]/g, '').slice(0, 80);
 export function patchProject(db, dir, patch = {}) {
@@ -46,6 +46,9 @@ export function patchProject(db, dir, patch = {}) {
   if (typeof patch.name === 'string') { const n = patch.name.trim().slice(0, 80); if (n) p.name = n; else delete p.name; }
   if (patch.touch) p.lastAt = new Date().toISOString();
   if (Array.isArray(patch.groups)) p.groups = patch.groups.filter((g) => g && cleanId(g.id)).slice(0, 50).map((g) => ({ id: cleanId(g.id), name: String(g.name || 'Groupe').slice(0, 60), open: g.open !== false }));
+  // bots posés sur le projet (glisser-déposer depuis le NEST) : liste explicite, sans doublon
+  if (patch.addBot) { const b = cleanId(patch.addBot); if (b) p.bots = [...new Set([...(p.bots || []), b])].slice(0, 24); }
+  if (patch.removeBot) { p.bots = (p.bots || []).filter((b) => b !== cleanId(patch.removeBot)); if (!p.bots.length) delete p.bots; }
   const t = patch.thread;
   if (t && cleanId(t.sid)) {
     const th = (p.threads ||= {}); const e = (th[cleanId(t.sid)] ||= {});

@@ -300,3 +300,5 @@ body.v2[data-v2group="chat"][data-zen="1"] .v2-subs { display: none; }
 body.v2[data-v2group="chat"][data-zen="1"] .v2-pop { top: auto; bottom: calc(100% + 10px); right: auto; left: 0; }
 body.v2[data-v2group="chat"][data-zen="1"] .v2-pill { background: rgba(18, 28, 34, .85); backdrop-filter: blur(8px); }
 body.v2[data-v2group="chat"][data-zen="1"] main { padding-top: 0; }
+.v2-logo { cursor: pointer; border-radius: 12px; } .v2-logo:hover img { transform: rotate(-6deg); transition: transform .3s; }
+body.v2[data-v2group="chat"][data-zen="1"] .toasts { bottom: 76px; }

@@ -1016,6 +1016,7 @@ function setHome(on) {
   S.home = !!on; root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; // accueil épuré : le bandeau du haut s'efface (v2.css)
   if (S.home) { S.homeAt = Date.now(); HOME.refresh(); } else { renderAll(); $('#w-text')?.focus(); }
 }
+window.paizHome = () => setHome(true); // appelé par le logo PAIZ du bandeau (v2/shell.js)
 // ouvrir un projet : son fil le plus récent, sinon une nouvelle session dans son dossier
 function openProject(dir) {
   const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id)).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));

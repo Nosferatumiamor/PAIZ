@@ -1550,10 +1550,14 @@ export const PAIRS = [["rangé","parked"],
 ["Projet en pré-chauffe","Pre-warmed project"],
 ["Nouveau SALT : un caractère, une mission","New SALT: one character, one mission"],
 ["Pré-chauffe coupée : rien ne se charge au démarrage.","Pre-warm off: nothing loads at startup."],
-["Le modèle reste chargé : une réponse est en cours.","The model stays loaded: a reply is in progress."]
+["Le modèle reste chargé : une réponse est en cours.","The model stays loaded: a reply is in progress."],
+["Parler","Talk"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)
+  [/^(.+) : clic = sa fiche · clic maintenu = le poser sur un projet$/, '$1: click = its card · press and hold = drop it on a project'],
+  [/^(.+) : glisser hors du projet pour l'enlever, sur un autre pour l'y déplacer$/, '$1: drag out of the project to remove it, onto another to move it'],
+  [/^(.+) passe de (.+) à (.+)\.$/, '$1 moves from $2 to $3.'], [/^(.+) rejoint (.+)\.$/, '$1 joins $2.'], [/^(.+) quitte (.+)\.$/, '$1 leaves $2.'],
   [/^prête pour (.+)$/, 'ready for $1'], [/^sur (.+) · basculer vers (.+)$/, 'on $1 · switch to $2'],
   [/^Pré-chauffer (.+) \(un seul projet à la fois\)$/, 'Pre-warm $1 (one project at a time)'],
   [/^Pré-chauffe : (.+?)( \(retirée de (.+)\))?\. Le modèle se prépare\.$/, (m, a, b, c) => 'Pre-warm: ' + a + (c ? ' (removed from ' + c + ')' : '') + '. The model is getting ready.'],

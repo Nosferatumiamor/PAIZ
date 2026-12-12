@@ -47,3 +47,8 @@ assert.equal(String(getSetting(db, 'engine.autoload', 0)), '1');
 r = PH.setPreheat(db, '');
 assert.equal(r.preheat, null); assert.equal(String(getSetting(db, 'engine.autoload', 1)), '0');
 console.log('  ✔ pré-chauffe : un seul projet, coupée partout d’un coup');
+P.patchProject(db, D, { addBot: 'lea' }); P.patchProject(db, D, { addBot: 'hal' }); P.patchProject(db, D, { addBot: 'lea' });
+assert.deepEqual(P.listProjects(db).projects.find((x) => x.dir === D).bots, ['lea', 'hal'], 'bots posés sans doublon');
+P.patchProject(db, D, { removeBot: 'lea' }); P.saveProjects(db, { projects: [D] });
+assert.deepEqual(P.listProjects(db).projects.find((x) => x.dir === D).bots, ['hal'], 'retrait, gardé à la sauvegarde');
+console.log('  ✔ projets : bots posés et retirés');

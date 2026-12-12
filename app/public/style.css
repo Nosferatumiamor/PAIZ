@@ -1415,3 +1415,4 @@ body.v2 .work-chat-wrap .w-face { top: 48px; }
 .z-track > .z-peb.edge-l .z-more { left: 0; transform: translate(0, -4px); } .z-track > .z-peb.edge-l:hover .z-more { transform: translate(0, 0); }
 .z-track > .z-peb.edge-r .z-more { left: auto; right: 0; transform: translate(0, -4px); } .z-track > .z-peb.edge-r:hover .z-more { transform: translate(0, 0); }
 .z-hint { text-align: center; margin: 22px 0 -6px; color: var(--muted); font: 600 12px/1 var(--sans, sans-serif); letter-spacing: .02em; opacity: .55; }
+.z-hint { margin: calc(-5vh + 4px) 0 -2.5vh; }

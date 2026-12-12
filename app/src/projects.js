@@ -50,7 +50,10 @@ export function patchProject(db, dir, patch = {}) {
   if (Array.isArray(patch.groups)) p.groups = patch.groups.filter((g) => g && cleanId(g.id)).slice(0, 50).map((g) => ({ id: cleanId(g.id), name: String(g.name || 'Groupe').slice(0, 60), open: g.open !== false }));
   // bots posés sur le projet (glisser-déposer depuis le NEST) : liste explicite, sans doublon
   if (patch.addBot) { const b = cleanId(patch.addBot); if (b) p.bots = [...new Set([...(p.bots || []), b])].slice(0, 24); }
-  if (patch.removeBot) { p.bots = (p.bots || []).filter((b) => b !== cleanId(patch.removeBot)); if (!p.bots.length) delete p.bots; }
+  if (patch.removeBot) {
+    const rb = cleanId(patch.removeBot); p.bots = (p.bots || []).filter((b) => b !== rb); if (!p.bots.length) delete p.bots;
+    for (const t of Object.values(p.threads || {})) if (t.bots?.includes(rb)) { t.bots = t.bots.filter((b) => b !== rb); t.left = [...new Set([...(t.left || []), rb])]; } // il quitte aussi les fils du salon
+  }
   const t = patch.thread;
   if (t && cleanId(t.sid)) {
     const th = (p.threads ||= {}); const e = (th[cleanId(t.sid)] ||= {});

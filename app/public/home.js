@@ -33,6 +33,8 @@ export function initHome(ctx) {
     for (const r of rows.values()) {
       const m = H.meta.get(norm(r.dir)) || {}; const th = m.threads || {};
       for (const b of m.bots || []) r.bots.add(b); // bots posés sur le projet (glisser-déposer)
+      const alive = new Set(S.sessions.map((x) => x.id));
+      for (const [sid, t] of Object.entries(th)) { if (t.archived || (alive.size && !alive.has(sid))) continue; for (const b of t.bots || []) if (!(t.left || []).includes(b)) r.bots.add(b); } // et ceux qui parlent vraiment dans ses fils
       r.live = r.ss.filter((x) => !th[x.id]?.archived).length;
     }
     return [...rows.values()].sort((a, b) => b.at - a.at);

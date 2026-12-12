@@ -6,7 +6,7 @@ import { initMemory } from '/memory.js';
 import { initHome, switchHtml } from '/home.js';
 import { initSaltCard } from '/saltcard.js';
 import { getLang, setLang } from '/i18n.js';
-import { parseQuote, stripNote, quoteBlock, parseMentions, botOfMsg, tagMsgs, botsInThread, turnText, isTurn, reactsOf, addReacts, avoidAsk } from '/reply.js';
+import { parseQuote, stripNote, quoteBlock, parseMentions, botOfMsg, tagMsgs, botsInThread, turnText, isTurn, reactsOf, addReacts, avoidAsk, syncMarks } from '/reply.js';
 import { mountToolBudget, chooseToolProfile } from '/toolbudget.js';
 import { blip, blipSettings, setBlipSettings, VOICES, stopBlips, voiceKeyFor, setVoiceFor } from '/blips.js';
 // Une image jointe est ramenée à 1024 px sur son plus grand côté (JPEG) : un modèle de vision la découpe en morceaux,
@@ -1348,7 +1348,8 @@ const HOME = initHome({
 let started = false; let timer = null; let opening = false;
 async function open() {
   if (opening) return; opening = true;
-  if (!started) { started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; window.paizV2?.markNav?.(); renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
+  if (!started) { call('/api/room/marks').then((m) => { syncMarks(m, (d) => call('/api/room/marks', 'POST', d).catch(() => {})); S.multi = botsInThread(S.msgs).length > 1; S.rendered = []; renderChat(true); renderCast(); }).catch(() => {});
+    started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; window.paizV2?.markNav?.(); renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
   try {
     await poll();
     if (S.st?.oc?.running && !S.ready) { S.ready = true; openStream(); await refreshSessions(); }

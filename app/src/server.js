@@ -51,7 +51,7 @@ import { listProjects, saveProjects, patchProject, folderSize, revealFolder } fr
 import { listSalts, patchSalt, createSalt, deleteSalt, BLOCKS, SLOTS, TEMPLATES } from './salt.js';
 import { getPreheat, setPreheat } from './preheat.js';
 import { daemonState, setDaemon, syncDaemon, trySalt } from './saltd.js';
-import { prepTurn, nextSpeaker, journalOf } from './room.js';
+import { prepTurn, nextSpeaker, journalOf, marks, addMarks } from './room.js';
 import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
 import { listShelf, shelve, restore, shelfState } from './shelf.js';
@@ -332,6 +332,8 @@ export function createServer(db) {
       // ---- démon des SALT (raccourcis globaux, touche d'appel) et essai d'un SALT sur un texte
       // ---- salon à plusieurs bots : note cachée + journal à chaque tour, meneur après une réponse, journal d'un bot
       if (req.method === 'POST' && pathname === '/api/room/prep') { sendJson(res, 200, prepTurn(db, await readBody(req))); return; }
+      if (req.method === 'GET' && pathname === '/api/room/marks') { sendJson(res, 200, marks(db)); return; }
+      if (req.method === 'POST' && pathname === '/api/room/marks') { addMarks(db, await readBody(req)); sendJson(res, 200, { ok: true }); return; }
       if (req.method === 'POST' && pathname === '/api/room/next') { sendJson(res, 200, await nextSpeaker(db, await readBody(req), engineChat)); return; }
       if (req.method === 'GET' && pathname === '/api/bots/journal') { sendJson(res, 200, { journal: journalOf(db, String(url.searchParams.get('bot') || ''), { all: true }) }); return; }
       if (pathname === '/api/saltd') {

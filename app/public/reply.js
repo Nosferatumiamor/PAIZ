@@ -31,13 +31,24 @@ export function parseMentions(text, bots) {
   return { bots: found, text: t };
 }
 
-// Qui a écrit chaque réponse : { [idMessage]: idBot }, gardé dans le navigateur.
+// Qui a écrit chaque réponse : { [idMessage]: idBot }. Copie locale ; la base (/api/room/marks) fait foi, voir syncMarks.
+let sink = null; // envoie au serveur ce qui vient d'être noté
+export function syncMarks(server, send) {
+  sink = send;
+  const who = { ...(server?.who || {}), ...readMap() }; localStorage.setItem(KEY, JSON.stringify(who));
+  let r = {}; try { r = JSON.parse(localStorage.getItem('paiz.reacts') || '{}') || {}; } catch { r = {}; }
+  localStorage.setItem('paiz.reacts', JSON.stringify({ ...(server?.reacts || {}), ...r }));
+  const sw = server?.who || {}; const missing = Object.fromEntries(Object.entries(readMap()).filter(([k]) => !sw[k])); // ce que seul ce navigateur savait
+  const sr = server?.reacts || {}; const missR = Object.fromEntries(Object.entries(r).filter(([k]) => !sr[k]));
+  if (Object.keys(missing).length || Object.keys(missR).length) send({ who: missing, reacts: missR });
+}
 const KEY = 'paiz.msgbot';
 const readMap = () => { try { return JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { return {}; } };
 export function botOfMsg(id) { return readMap()[id] || ''; }
 export function tagMsgs(msgs, sinceMs, bot) { // les réponses écrites depuis l'envoi appartiennent à ce bot
-  if (!bot) return false; const map = readMap(); let ch = false;
-  for (const m of msgs) if (m.role === 'assistant' && !map[m.id] && !String(m.id).startsWith('tmp') && (m.t0 || 0) >= sinceMs - 1500) { map[m.id] = bot; ch = true; }
+  if (!bot) return false; const map = readMap(); let ch = false; const add = {};
+  for (const m of msgs) if (m.role === 'assistant' && !map[m.id] && !String(m.id).startsWith('tmp') && (m.t0 || 0) >= sinceMs - 1500) { map[m.id] = bot; add[m.id] = bot; ch = true; }
+  if (ch) sink?.({ who: add });
   if (ch) { const ks = Object.keys(map); if (ks.length > 4000) for (const k of ks.slice(0, ks.length - 4000)) delete map[k]; localStorage.setItem(KEY, JSON.stringify(map)); }
   return ch;
 }
@@ -56,6 +67,7 @@ export function reactsOf(id) { try { return (JSON.parse(localStorage.getItem(RKE
 export function addReacts(id, list) {
   if (!id || !list?.length) return; let o = {}; try { o = JSON.parse(localStorage.getItem(RKEY) || '{}') || {}; } catch { o = {}; }
   const cur = o[id] || []; for (const r of list) if (!cur.some((x) => x.bot === r.bot)) cur.push(r); o[id] = cur.slice(0, 8);
+  sink?.({ reacts: { [id]: list } });
   const ks = Object.keys(o); if (ks.length > 3000) for (const k of ks.slice(0, ks.length - 3000)) delete o[k];
   localStorage.setItem(RKEY, JSON.stringify(o));
 }

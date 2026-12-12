@@ -83,3 +83,19 @@ Au plus 2 réactions, jamais de celui qui vient de parler.`;
   const reactions = (Array.isArray(o.reactions) ? o.reactions : []).filter((x) => cands.includes(x?.bot) && x.bot !== lastBot && typeof x.emoji === 'string' && x.emoji.length <= 8).slice(0, 2).map((x) => ({ bot: x.bot, emoji: x.emoji.trim() }));
   return { next, why: String(o.why || '').slice(0, 160), reactions, ms: r.ms };
 }
+
+// Qui a écrit chaque réponse et les réactions des bots : gardés dans la base (plus seulement dans un navigateur),
+// pour que les visages et les noms s'affichent pareil dans l'exe, un autre navigateur ou après un nettoyage.
+const MARKS = 'room.marks';
+export function marks(db) { try { const o = JSON.parse(getSetting(db, MARKS) || '{}'); return { who: o.who || {}, reacts: o.reacts || {} }; } catch { return { who: {}, reacts: {} }; } }
+export function addMarks(db, delta = {}) {
+  const o = marks(db); const id = (v) => String(v || '').slice(0, 80);
+  for (const [k, v] of Object.entries(delta.who || {})) if (id(k) && typeof v === 'string' && v) o.who[id(k)] = v.slice(0, 40);
+  for (const [k, list] of Object.entries(delta.reacts || {})) {
+    if (!id(k) || !Array.isArray(list)) continue; const cur = o.reacts[id(k)] || [];
+    for (const r of list) if (r && typeof r.bot === 'string' && typeof r.emoji === 'string' && !cur.some((x) => x.bot === r.bot)) cur.push({ bot: r.bot.slice(0, 40), emoji: r.emoji.slice(0, 8) });
+    o.reacts[id(k)] = cur.slice(0, 8);
+  }
+  for (const key of ['who', 'reacts']) { const ks = Object.keys(o[key]); if (ks.length > 6000) for (const k of ks.slice(0, ks.length - 6000)) delete o[key][k]; }
+  setSetting(db, MARKS, JSON.stringify(o)); return o;
+}

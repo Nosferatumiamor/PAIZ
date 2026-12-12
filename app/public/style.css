@@ -1385,3 +1385,7 @@ body.v2 .w-face { top: 50px; }
 .w-srow:hover .w-sacts, .w-srow.hov .w-sacts { display: flex; }
 .w-sacts .w-sx { position: static; transform: none; opacity: .85; width: 22px; height: 22px; padding: 0; font-size: 13px; }
 .w-workpan .w-tasks { margin-top: 12px; }
+/* bouton pour rabattre : au milieu du bord droit de la colonne de gauche */
+.work-side { position: relative; }
+.w-sidefold { position: absolute; top: 50%; right: -15px; transform: translateY(-50%); z-index: 5; width: 16px; height: 46px; border-radius: 0 8px 8px 0; border: 1px solid var(--border); border-left: 0; background: var(--bg-2, #141b22); align-self: auto; font-size: 12px; }
+.work.side-off .w-sidefold { right: auto; left: 0; border-left: 1px solid var(--border); border-radius: 0 8px 8px 0; }

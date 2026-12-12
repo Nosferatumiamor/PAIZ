@@ -83,6 +83,7 @@ export function initHome(ctx) {
   }
 
   // ------------------------------------------------------------ projets
+  const NEST_MAX = 6; // bots visibles à la fois dans le NEST
   function projCard(r) {
     const S = getS(); const bots = [...r.bots].slice(0, 8); const sel = false; /* la surbrillance verte vient du survol */ const hot = norm(r.dir) === norm(preDir());
     const n = S.st?.oc?.running ? ` · ${r.live} fil${r.live > 1 ? 's' : ''}` : '';
@@ -116,8 +117,9 @@ export function initHome(ctx) {
       <header class="z-hero"><img class="z-logo" src="/v2/logo.webp" alt=""><h1 class="z-title">PA<b>IZ</b></h1>
         <nav class="z-nav"><button class="on" title="Accueil : bots et salons" aria-current="page">Accueil</button><button data-proj="1" title="Revenir à la dernière discussion ouverte">Salon</button><button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
       <section class="z-nest" aria-label="NEST">
-        <div class="z-row">${bots.map(pebble).join('')}<div class="z-peb z-new"><button class="z-face" id="h-newsalt" title="Nouveau SALT : un caractère, une mission"><span>＋</span></button><div class="z-pname">Nouveau SALT</div></div></div>
+        <div class="z-row ${bots.length > NEST_MAX ? 'z-many' : ''}"><button class="z-arr" data-nest="-1" title="Bots précédents" aria-label="Bots précédents">‹</button><div class="z-strip"><div class="z-track">${bots.map(pebble).join('')}</div></div><button class="z-arr" data-nest="1" title="Bots suivants" aria-label="Bots suivants">›</button><div class="z-peb z-new"><button class="z-face" id="h-newsalt" title="Nouveau SALT : un caractère, une mission"><span>＋</span></button><div class="z-pname">Nouveau SALT</div></div></div>
       </section>
+      <div class="z-hint">↓ Glisse les bots sur les salons</div>
       <section class="z-projs">
         <div class="z-phead"><h2>Salons</h2><span class="v2-grow"></span>
           <div class="h-search"><input class="input" id="h-q" placeholder="Chercher un salon…" autocomplete="off" value="${esc(H.q)}">${H.drop ? `<div class="h-drop">${dropHtml(list)}</div>` : ''}</div></div>
@@ -182,6 +184,18 @@ export function initHome(ctx) {
     el.querySelectorAll('[data-bot]').forEach((b) => { b.onpointerdown = (e) => grab(e, b.dataset.bot, '', b.querySelector('img')?.src); b.oncontextmenu = (e) => { e.preventDefault(); botMenu(e, b.dataset.bot); }; });
     el.querySelectorAll('[data-pbot]').forEach((b) => { b.onpointerdown = (e) => { e.stopPropagation(); grab(e, b.dataset.pbot, b.dataset.from, b.src); }; b.onclick = (e) => e.stopPropagation(); });
     el.querySelectorAll('[data-sopt]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); salonMenu(b, b.dataset.sopt); }; });
+    // NEST : 6 bots visibles au plus ; molette ou flèches pour faire défiler (le « Nouveau SALT » reste toujours là)
+    const nestMove = (d) => { const n = bots.length; const o = Math.max(0, Math.min(n - NEST_MAX, (H.off || 0) + d)); if (o === (H.off || 0)) return false; H.off = o; nestPaint(); return true; };
+    const nestPaint = () => {
+      const tr = el.querySelector('.z-track'); if (!tr) return; const n = bots.length; H.off = Math.max(0, Math.min(Math.max(0, n - NEST_MAX), H.off || 0));
+      const step = tr.children[1] ? tr.children[1].offsetLeft - tr.children[0].offsetLeft : 134;
+      tr.style.transform = `translateX(${-H.off * step}px)`;
+      [...tr.children].forEach((c, i) => { c.classList.toggle('edge-l', i === H.off); c.classList.toggle('edge-r', i === H.off + NEST_MAX - 1); c.classList.toggle('z-hid', i < H.off || i >= H.off + NEST_MAX); });
+      el.querySelector('[data-nest="-1"]').disabled = H.off <= 0; el.querySelector('[data-nest="1"]').disabled = H.off >= n - NEST_MAX;
+    };
+    el.querySelectorAll('[data-nest]').forEach((b) => { b.onclick = () => nestMove(Number(b.dataset.nest)); });
+    el.querySelector('.z-strip').onwheel = (e) => { if (bots.length <= NEST_MAX) return; const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY; if (!d) return; e.preventDefault(); if (H.wheelT && Date.now() - H.wheelT < 140) return; H.wheelT = Date.now(); nestMove(d > 0 ? 1 : -1); };
+    { const tr = el.querySelector('.z-track'); if (tr) { tr.style.transition = 'none'; nestPaint(); void tr.offsetWidth; tr.style.transition = ''; } } // redessin : pas d'animation depuis le début
     el.querySelectorAll('[data-setup]').forEach((b) => { b.onclick = () => ctx.openCard(b.dataset.setup); });
     el.querySelectorAll('[data-talk]').forEach((b) => { b.onclick = () => ctx.talkTo(b.dataset.talk, list[0]?.dir || ''); });
   }

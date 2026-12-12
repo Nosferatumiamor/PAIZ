@@ -1403,3 +1403,15 @@ body.v2 .w-face { top: 50px; }
 /* surbrillance verte au survol seulement (plus de sélection permanente) */
 .z-proj:not(.z-pnew):hover, .z-proj:not(.z-pnew):focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px rgba(79, 216, 196, .14), 0 10px 26px rgba(0, 0, 0, .35); }
 body.v2 .work-chat-wrap .w-face { top: 48px; }
+/* NEST : au plus 6 bots visibles, défilement à la molette ou aux flèches ; « Nouveau SALT » toujours à droite */
+.z-row { flex-wrap: nowrap; align-items: flex-start; gap: 0; }
+.z-strip { overflow-x: clip; overflow-y: visible; max-width: calc(6 * 104px + 5 * 30px); }
+.z-track { display: flex; gap: 30px; transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
+.z-track > .z-peb { flex: 0 0 104px; transition: opacity .25s; }
+.z-track > .z-peb.z-hid { opacity: 0; pointer-events: none; }
+.z-row > .z-peb.z-new { margin-left: 30px; }
+.z-arr { appearance: none; display: none; align-self: center; margin-top: -30px; width: 26px; height: 48px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-size: 26px; line-height: 1; cursor: pointer; opacity: .55; }
+.z-many .z-arr { display: block; } .z-arr:hover:not(:disabled) { opacity: 1; color: var(--text); background: rgba(255, 255, 255, .05); } .z-arr:disabled { opacity: .12; cursor: default; }
+.z-track > .z-peb.edge-l .z-more { left: 0; transform: translate(0, -4px); } .z-track > .z-peb.edge-l:hover .z-more { transform: translate(0, 0); }
+.z-track > .z-peb.edge-r .z-more { left: auto; right: 0; transform: translate(0, -4px); } .z-track > .z-peb.edge-r:hover .z-more { transform: translate(0, 0); }
+.z-hint { text-align: center; margin: 22px 0 -6px; color: var(--muted); font: 600 12px/1 var(--sans, sans-serif); letter-spacing: .02em; opacity: .55; }

@@ -1707,7 +1707,10 @@ export const PAIRS = [["rangé","parked"],
 ["10 salons récents","10 recent rooms"],
 ["Tous les salons","All rooms"],
 ["Nom du nouveau salon :","Name of the new room:"],
-["Aucun salon ouvert. Choisis-en un sur l’","No room open. Pick one on the"]
+["Aucun salon ouvert. Choisis-en un sur l’","No room open. Pick one on the"],
+["↓ Glisse les bots sur les salons","↓ Drag and drop bots onto rooms"],
+["Bots précédents","Previous bots"],
+["Bots suivants","Next bots"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

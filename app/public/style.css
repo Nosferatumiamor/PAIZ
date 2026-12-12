@@ -1290,3 +1290,7 @@ body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important
 .sc-gem.mini { width: 20px; height: 20px; } .sc-gem.mini i { font-size: 10px; }
 .z-tpl .z-gems { flex-direction: row; gap: 3px; } .z-tpl .z-gems .sc-gem { display: grid; flex-direction: initial; }
 .z-tpl .z-tplh { display: flex; }
+/* icônes de liens (démon, en ligne) : petites, sous le nom, côte à côte ; la section Projets descend un peu */
+.z-peb .z-links { position: static; display: flex; justify-content: center; gap: 4px; margin-top: -2px; }
+.z-peb .z-link { font-size: 9px; padding: 2px 4px; border-radius: 6px; }
+.z-phead { margin-top: 34px; }

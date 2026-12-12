@@ -1645,7 +1645,15 @@ export const PAIRS = [["rangé","parked"],
 ["Explique ce que tu ne comprends pas","Explains what you don't get"],
 ["Cherche sur Internet pour toi","Searches the web for you"],
 ["Gros travaux de code","Heavy coding work"],
-["Clique ici puis appuie sur les touches…","Click here, then press the keys…"]
+["Clique ici puis appuie sur les touches…","Click here, then press the keys…"],
+["↩ Répondre","↩ Reply"],
+["↩ Citer","↩ Quote"],
+["Qui doit répondre ? (plusieurs @ = chacun son tour)","Who should answer? (several @ = one after another)"],
+["Aller au message cité","Go to the quoted message"],
+["Voir le message d'origine","See the original message"],
+["Ne plus répondre à ce message","Stop replying to this message"],
+["Répondre à ce message (tu peux aussi sélectionner un bout de texte pour ne citer que lui)","Reply to this message (you can also select part of it to quote just that)"],
+["Message d’origine introuvable (fermé, ou plus ancien que ce qui est chargé).","Original message not found (closed, or older than what is loaded)."]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

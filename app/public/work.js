@@ -6,6 +6,7 @@ import { initMemory } from '/memory.js';
 import { initHome, switchHtml } from '/home.js';
 import { initSaltCard } from '/saltcard.js';
 import { getLang, setLang } from '/i18n.js';
+import { parseQuote, stripNote, quoteBlock, parseMentions, botOfMsg, tagMsgs, botsInThread, multiNote, turnText } from '/reply.js';
 import { mountToolBudget, chooseToolProfile } from '/toolbudget.js';
 import { blip, blipSettings, setBlipSettings, VOICES, stopBlips, voiceKeyFor, setVoiceFor } from '/blips.js';
 // Une image jointe est ramenée à 1024 px sur son plus grand côté (JPEG) : un modèle de vision la découpe en morceaux,
@@ -118,6 +119,8 @@ async function loadMessages() {
   if (S.cur !== id) return;
   if (!S.hiddenFor || S.hiddenFor !== id) { S.hidden = loadHidden(id); S.hiddenFor = id; }
   S.msgs = all.map(fromApi).filter(Boolean);
+  if (S.pendBot) tagMsgs(S.msgs, S.pendBot.at, S.pendBot.bot);
+  S.multi = botsInThread(S.msgs).length > 1;
   const idle = [...all].reverse().find((m) => m.type === 'idle');
   S.lastOutcome = idle?.outcome || null;
   renderChat(true);
@@ -172,7 +175,7 @@ function frame() {
       <div class="w-planbar hidden" id="w-planbar"></div>
       <div class="work-bar" id="w-bar"></div>
       <div class="work-controls" id="w-controls"></div>
-      <div class="work-compose"><div class="w-cbox" id="w-drop"><div class="w-q" id="w-q"></div><div class="w-thumbs" id="w-thumbs"></div><textarea class="input" id="w-text" rows="2" placeholder="Message… (glisse des images ici, ou colle-les)"></textarea><div class="w-cbar"><button class="btn small" id="w-img" title="Joindre des images">🖼 Image</button><button class="btn small" id="w-qtask" title="Mettre ce texte dans la file des tâches du gros modèle local au lieu de le poser dans la discussion">📋 En tâche</button><button class="btn small" id="w-qplan" title="Faire rédiger un plan par un modèle à partir de cette discussion (il arrive en brouillon dans la barre des tâches)">🗺 Plan</button><input type="file" id="w-file" accept="image/*" multiple hidden><span class="muted small">Entrée = envoyer · Maj+Entrée = nouvelle ligne</span></div></div><button class="btn primary big" id="w-send">Envoyer</button></div>
+      <div class="work-compose"><div class="w-cbox" id="w-drop"><div class="w-reply" id="w-reply" hidden></div><div class="w-at" id="w-at" hidden></div><div class="w-q" id="w-q"></div><div class="w-thumbs" id="w-thumbs"></div><textarea class="input" id="w-text" rows="2" placeholder="Message… (glisse des images ici, ou colle-les)"></textarea><div class="w-cbar"><button class="btn small" id="w-img" title="Joindre des images">🖼 Image</button><button class="btn small" id="w-qtask" title="Mettre ce texte dans la file des tâches du gros modèle local au lieu de le poser dans la discussion">📋 En tâche</button><button class="btn small" id="w-qplan" title="Faire rédiger un plan par un modèle à partir de cette discussion (il arrive en brouillon dans la barre des tâches)">🗺 Plan</button><input type="file" id="w-file" accept="image/*" multiple hidden><span class="muted small">Entrée = envoyer · Maj+Entrée = nouvelle ligne</span></div></div><button class="btn primary big" id="w-send">Envoyer</button></div>
     </section>
     <div class="care-modal hidden" id="w-del"><div class="care-box"><button class="w-x" id="w-del-x" title="Annuler">✕</button><h2 id="w-del-h"></h2><p class="muted small" id="w-del-p"></p><div class="toolbar" style="justify-content:flex-end;margin-top:16px"><button class="btn big" id="w-del-trash">🗑 Jeter dans la corbeille</button><button class="btn danger big" id="w-del-erase">Effacer</button></div></div></div>
     <div class="care-modal hidden" id="w-per"><div class="care-box w-perbox"><button class="w-x" id="w-per-x" title="Fermer">✕</button><h2>Caractère du modèle</h2>
@@ -219,6 +222,7 @@ function frame() {
   $('#w-text').addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type)); if (fs.length) { e.preventDefault(); addFiles(fs); } });
   $('#w-thumbs').addEventListener('click', (e) => { const b = e.target.closest('[data-rmf]'); if (b) { S.files.splice(Number(b.dataset.rmf), 1); renderThumbs(); } });
   $('#w-text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
+  mountMention(); mountQuotePick();
   const chat = $('#w-chat');
   chat.addEventListener('scroll', () => {
     if (Date.now() - (S.progAt || 0) < 250) return; // défilement déclenché par PAIZ : ne change pas l'intention de l'utilisateur
@@ -232,6 +236,8 @@ function frame() {
     const mk = e.target.closest('[data-mktask]'); if (mk) { const mm = S.msgs.find((q) => q.id === mk.closest('.w-msg').dataset.id); const t = mm && taskBlocks(mm)[Number(mk.dataset.mktask)]; if (t) { mk.disabled = true; call('/api/tasks', 'POST', { title: t.title, spec: t.spec, draft: true, source: 'chat', project: sessionDir() || '' }).then(() => { say('Brouillon créé dans la barre des tâches : relis-le avant de le lancer.'); TB?.pollTasks?.(); mk.textContent = '✔ Brouillon créé'; }).catch((er) => { say(er.message, 'error'); mk.disabled = false; }); } return; }
     const rb = e.target.closest('[data-run]'); if (rb) { const rm = S.msgs.find((q) => q.id === rb.closest('.w-msg').dataset.id); const t = rm && runnables(rm)[Number(rb.dataset.run)]; if (t) runFile(t.file); return; }
     const pb = e.target.closest('[data-prev]'); if (pb) { const pm = S.msgs.find((q) => q.id === pb.closest('.w-msg').dataset.id); if (pm) openPreview(pm, Number(pb.dataset.prev)); return; }
+    const rp = e.target.closest('[data-reply]'); if (rp) { const rm = S.msgs.find((q) => q.id === rp.closest('.w-msg').dataset.id); if (rm) startReply(rm, rm.parts.filter((p) => p.k === 'text').map((p) => p.text).join('\n\n')); return; }
+    const jp = e.target.closest('[data-jump]'); if (jp) { jumpTo(jp.dataset.jump, jp.closest('.w-msg')); return; }
     const b = e.target.closest('[data-copy]'); if (!b) return;
     copyText(b.dataset.copy === 'msg' ? S.msgs.find((m) => m.id === b.closest('.w-msg').dataset.id)?.parts.filter((p) => p.k === 'text').map((p) => p.text).join('\n\n') || '' : b.closest('.w-para').dataset.raw);
   });
@@ -542,7 +548,14 @@ function syncPrev() {
   box.querySelectorAll('iframe').forEach((f) => { f.style.display = active && f.dataset.id === active.id ? '' : 'none'; });
   box.classList.toggle('hidden', !active); wrap.classList.toggle('prev-on', !!active);
 }
+// bots qu'on peut appeler par @nom : les caractères (sauf « aucun »), nom sans la parenthèse
+const botList = () => (S.per?.profiles || []).filter((p) => p.id !== 'aucun').map((p) => ({ id: p.id, name: p.name.replace(/\s*\(.*\)\s*$/, '') }));
+const botName = (id) => botList().find((b) => b.id === id)?.name || id;
 function msgHtml(m) {
+  let quote = null; let who = '';
+  if (m.role === 'user' && m.parts[0]?.k === 'text') { const t = stripNote(m.parts[0].text); quote = parseQuote(t); m = { ...m, parts: [{ k: 'text', text: quote ? quote.rest : t }, ...m.parts.slice(1)] }; }
+  if (m.role === 'assistant' && S.multi) { const b = botOfMsg(m.id); if (b) who = `<div class="w-who"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="">${esc(botName(b))}</div>`; }
+  const qhtml = quote ? `<button class="w-quote" data-jump="${esc(quote.snippet.slice(0, 80))}" title="Aller au message cité"><b>↩ ${esc(quote.who)}</b><span>${esc(quote.snippet.length > 220 ? quote.snippet.slice(0, 220) + '…' : quote.snippet)}</span></button>` : '';
   const body = m.parts.map((p) => {
     if (p.k === 'tool') return toolLine(p);
     return para(p.text).map((q) => q.code
@@ -563,7 +576,7 @@ function msgHtml(m) {
   const tkBtns = tk.map((t, i) => `<button class="btn small w-pvbtn" data-mktask="${i}" title="Crée ce brouillon dans la barre des tâches : tu le relis, tu choisis le modèle, puis tu lances">📝 Créer le brouillon : ${esc(t.title.length > 40 ? t.title.slice(0, 39) + '…' : t.title)}</button>`).join('');
   const rnBtns = tkBtns + rn.map((t, i) => `<button class="btn small w-pvbtn" data-run="${i}" title="${S.running.has(runKey(t.file)) ? 'Fermer le programme' : 'Exécuter ce script (fenêtre séparée)'}">${S.running.has(runKey(t.file)) ? '■ Arrêter' : '▶ Lancer'}${rn.length > 1 || pv.length ? ' ' + esc(base(t.file)) : ''}</button>`).join('');
   const pvBtns = pv.map((t, i) => `<button class="btn small w-pvbtn" data-prev="${i}" title="Ouvrir ${esc(t.title)} dans un onglet à côté de la conversation">▶ ${pv.length > 1 ? 'Preview : ' + esc(t.title) : 'Open preview'}</button>`).join('');
-  return `<div class="w-msg ${m.role}${live ? ' live' : ''}" data-id="${esc(m.id)}">${live ? '' : '<button class="w-x" data-act="hide" title="Fermer ce message">✕</button>'}${m.nfiles ? `<div class="muted small">🖼 ${m.nfiles} image(s) jointe(s)</div>` : ''}${body || (live ? '<span class="muted">…</span>' : '')}${m.error ? `<div class="w-err">${esc(/interrupted/i.test(m.error) ? 'Interrompu' : m.error)}</div>` : ''}${(hasText || dur || pvBtns || rnBtns) && !live ? `<div class="w-mc">${hasText ? '<button class="btn small" data-copy="msg">Copier</button>' : ''}${pvBtns}${rnBtns}${hasText && m.role === 'assistant' ? '<button class="btn small" data-tomem="1" title="Faire retenir ce message par la mémoire du projet">🧠 Retenir</button><button class="btn small" data-tonote="1" title="Noter ce message dans la To-do du projet">📝 Noter</button><button class="btn small" data-totask="1" title="Envoyer ce texte comme cahier des charges au gros modèle local (file des tâches)">📋 En file</button>' : ''}${dur}${mdl}</div>` : ''}</div>`;
+  return `<div class="w-msg ${m.role}${live ? ' live' : ''}" data-id="${esc(m.id)}">${live ? '' : '<button class="w-x" data-act="hide" title="Fermer ce message">✕</button>'}${who}${qhtml}${m.nfiles ? `<div class="muted small">🖼 ${m.nfiles} image(s) jointe(s)</div>` : ''}${body || (live ? '<span class="muted">…</span>' : '')}${m.error ? `<div class="w-err">${esc(/interrupted/i.test(m.error) ? 'Interrompu' : m.error)}</div>` : ''}${(hasText || dur || pvBtns || rnBtns) && !live ? `<div class="w-mc">${hasText ? '<button class="btn small" data-reply="1" title="Répondre à ce message (tu peux aussi sélectionner un bout de texte pour ne citer que lui)">↩ Répondre</button><button class="btn small" data-copy="msg">Copier</button>' : ''}${pvBtns}${rnBtns}${hasText && m.role === 'assistant' ? '<button class="btn small" data-tomem="1" title="Faire retenir ce message par la mémoire du projet">🧠 Retenir</button><button class="btn small" data-tonote="1" title="Noter ce message dans la To-do du projet">📝 Noter</button><button class="btn small" data-totask="1" title="Envoyer ce texte comme cahier des charges au gros modèle local (file des tâches)">📋 En file</button>' : ''}${dur}${mdl}</div>` : ''}</div>`;
 }
 let raf = 0;
 // Aperçu en direct : OpenCode ne publie le texte d'une étape qu'une fois l'étape finie ; le relais, lui, voit les mots arriver du moteur.
@@ -609,6 +622,73 @@ function speakGrowth() {
     });
   });
   if (S.msgs.length) S.seedNext = false;
+}
+// ---- répondre à un message : extrait cité au-dessus de la saisie
+function startReply(m, snippet) {
+  const bot = m.role === 'assistant' ? (botOfMsg(m.id) || S.per?.active || '') : '';
+  const sn = stripNote(parseQuote(snippet)?.rest ?? snippet).trim(); if (!sn) return;
+  S.reply = { who: m.role === 'assistant' ? botName(bot) || 'Bot' : 'Moi', bot, snippet: sn, id: m.id };
+  renderReply(); $('#w-text')?.focus();
+}
+function renderReply() {
+  const el = $('#w-reply'); if (!el) return;
+  if (!S.reply) { el.hidden = true; el.innerHTML = ''; return; }
+  const r = S.reply;
+  el.hidden = false;
+  el.innerHTML = `<button class="w-quote" data-rjump="1" title="Voir le message d'origine"><b>↩ ${esc(r.who)}${r.bot ? ` <small>· c’est ${esc(r.who)} qui répondra</small>` : ''}</b><span>${esc(r.snippet.length > 200 ? r.snippet.slice(0, 200) + '…' : r.snippet)}</span></button><button class="w-sx" data-rx="1" title="Ne plus répondre à ce message">✕</button>`;
+  el.querySelector('[data-rx]').onclick = () => { S.reply = null; renderReply(); };
+  el.querySelector('[data-rjump]').onclick = () => jumpTo(r.snippet.slice(0, 80));
+}
+function jumpTo(snippet, from) { // saute au message qui contient l'extrait (le plus récent avant celui d'où on part)
+  const chat = $('#w-chat'); if (!chat) return;
+  const key = String(snippet || '').replace(/…$/, '').trim().slice(0, 60); if (!key) return;
+  const all = [...chat.querySelectorAll('.w-msg')]; const stop = from ? all.indexOf(from) : all.length;
+  const hit = all.slice(0, stop < 0 ? all.length : stop).reverse().find((el) => el !== from && (el.querySelector('.w-quote') ? [...el.children].filter((c) => !c.classList.contains('w-quote')).map((c) => c.textContent).join(' ') : el.textContent).includes(key));
+  if (!hit) { say('Message d’origine introuvable (fermé, ou plus ancien que ce qui est chargé).'); return; }
+  S.stick = false; hit.scrollIntoView({ behavior: 'smooth', block: 'center' }); hit.classList.remove('w-flash'); void hit.offsetWidth; hit.classList.add('w-flash');
+}
+// citer seulement un bout : sélectionner du texte dans un message fait apparaître « ↩ Citer »
+function mountQuotePick() {
+  const chat = $('#w-chat'); if (!chat || chat.dataset.qp) return; chat.dataset.qp = '1';
+  const btn = document.createElement('button'); btn.className = 'btn small primary w-qpick'; btn.textContent = '↩ Citer'; btn.hidden = true; document.body.appendChild(btn);
+  let pick = null;
+  const hide = () => { pick = null; btn.hidden = true; };
+  // seulement après une vraie sélection à la souris, dans le texte d'un message (pas dans un encart de citation)
+  chat.addEventListener('mouseup', () => setTimeout(() => {
+    const sel = document.getSelection(); const t = sel && !sel.isCollapsed ? sel.toString().trim() : '';
+    const a = sel?.anchorNode?.parentElement; const node = a?.closest?.('.w-msg');
+    if (!t || !node || !chat.contains(node) || node.classList.contains('live') || a.closest('.w-quote, .w-mc, .w-who') || !node.contains(sel.focusNode)) { hide(); return; }
+    const r = sel.getRangeAt(0).getBoundingClientRect(); pick = { id: node.dataset.id, t };
+    btn.style.left = `${Math.min(innerWidth - 90, r.right + 6)}px`; btn.style.top = `${Math.max(8, r.top - 34)}px`; btn.hidden = false;
+  }, 0));
+  document.addEventListener('selectionchange', () => { const sel = document.getSelection(); if (!sel || sel.isCollapsed) hide(); });
+  chat.addEventListener('scroll', hide, { passive: true });
+  document.addEventListener('mousedown', (e) => { if (e.target !== btn && !chat.contains(e.target)) hide(); });
+  btn.onmousedown = (e) => e.preventDefault();
+  btn.onclick = () => { const m = pick && S.msgs.find((q) => q.id === pick.id); if (m) startReply(m, pick.t); btn.hidden = true; document.getSelection()?.removeAllRanges(); };
+}
+// « @ » dans la saisie : liste des bots à appeler
+function mountMention() {
+  const ta = $('#w-text'); const pop = $('#w-at'); if (!ta || !pop || ta.dataset.at) return; ta.dataset.at = '1';
+  let list = []; let idx = 0;
+  const close = () => { pop.hidden = true; list = []; };
+  const pickAt = (b) => { const v = ta.value; const pos = ta.selectionStart; const start = v.slice(0, pos).search(/@[\p{L}\p{N}_-]*$/u); ta.value = `${v.slice(0, start)}@${b.name} ${v.slice(pos)}`; const c = start + b.name.length + 2; ta.setSelectionRange(c, c); close(); ta.focus(); };
+  ta.addEventListener('input', () => {
+    const m = ta.value.slice(0, ta.selectionStart).match(/(^|\s)@([\p{L}\p{N}_-]*)$/u); if (!m) { close(); return; }
+    const q = m[2].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    list = botList().filter((b) => b.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().startsWith(q)); idx = 0;
+    if (!list.length) { close(); return; }
+    pop.innerHTML = `<div class="muted small">Qui doit répondre ? (plusieurs @ = chacun son tour)</div>${list.map((b, i) => `<button data-at="${esc(b.id)}" class="${i === 0 ? 'on' : ''}"><img src="/v2/faces/${esc(faceOf(b.id))}-normal.webp" alt="">${esc(b.name)}</button>`).join('')}`;
+    pop.hidden = false;
+    pop.querySelectorAll('[data-at]').forEach((x) => { x.onmousedown = (e) => { e.preventDefault(); pickAt(list.find((b) => b.id === x.dataset.at)); }; });
+  });
+  ta.addEventListener('keydown', (e) => {
+    if (pop.hidden || !list.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); idx = (idx + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length; pop.querySelectorAll('[data-at]').forEach((x, i) => x.classList.toggle('on', i === idx)); }
+    else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pickAt(list[idx]); }
+    else if (e.key === 'Escape') close();
+  }, true);
+  ta.addEventListener('blur', () => setTimeout(close, 150));
 }
 function renderChat(force) {
   if (raf && !force) return;
@@ -1004,24 +1084,55 @@ function renderQueue() {
 async function flushQueue() {
   const sid = S.cur; const q = S.queue[sid] || [];
   if (!sid || !q.length || S.busy) return;
-  delete S.queue[sid]; saveQueue(); renderQueue();
-  await sendNow(q.map((x) => x.text).join('\n\n'), q.flatMap((x) => x.files || []), false);
+  if (q[0].bot) { // tour de table : un bot à la fois
+    const [it, ...rest] = q; if (rest.length) S.queue[sid] = rest; else delete S.queue[sid]; saveQueue(); renderQueue();
+    if (await useBot(it.bot)) await sendNow(it.text, it.files || [], false); return;
+  }
+  const n = q.findIndex((x) => x.bot); const take = n < 0 ? q : q.slice(0, n);
+  if (n < 0) delete S.queue[sid]; else S.queue[sid] = q.slice(n); saveQueue(); renderQueue();
+  await sendNow(take.map((x) => x.text).join('\n\n'), take.flatMap((x) => x.files || []), false);
 }
 async function send(textArg) {
   const ta = $('#w-text'); const files = typeof textArg === 'string' ? [] : S.files.slice();
-  const text = (typeof textArg === 'string' ? textArg : ta.value.trim()) || (files.length ? 'Voici une image.' : '');
+  let text = (typeof textArg === 'string' ? textArg : ta.value.trim()) || (files.length ? 'Voici une image.' : '');
   if (!text) return;
+  // @Nom en tête : ce bot répond (plusieurs = tour de table) ; sinon, en répondant au message d'un bot, c'est lui qui répond
+  let bots = []; let after = [];
+  if (typeof textArg !== 'string') {
+    const pm = parseMentions(text, botList()); bots = pm.bots;
+    if (!bots.length && S.reply?.bot) bots = [botList().find((b) => b.id === S.reply.bot)].filter(Boolean);
+    if (pm.bots.length) text = pm.text.trim() || text;
+    if (S.reply) { text = quoteBlock(S.reply.who, S.reply.snippet) + text; S.reply = null; renderReply(); }
+    after = bots.slice(1);
+    if (bots[0] && !(S.cur && S.busy)) { const ok = await useBot(bots[0].id); if (!ok) return; }
+  }
+  S.afterBots = typeof textArg !== 'string' ? after : []; // les suivants passent ensuite, chacun son tour (file, posée une fois le fil créé)
   if (testOn()) { if (typeof textArg !== 'string') { S.files = []; renderThumbs(); } await testSend(text, files); return; }
   if (typeof textArg !== 'string' && S.cur && S.busy) {  // le modèle travaille : on met en file
-    (S.queue[S.cur] ||= []).push({ id: `q${Date.now()}${Math.random().toString(36).slice(2, 5)}`, text, files });
+    (S.queue[S.cur] ||= []).push({ id: `q${Date.now()}${Math.random().toString(36).slice(2, 5)}`, text, files, ...(bots[0] ? { bot: bots[0].id } : {}) });
+    for (const b of after) S.queue[S.cur].push({ id: `q${Date.now()}${Math.random().toString(36).slice(2, 5)}`, text: turnText(b.name), files: [], bot: b.id });
+    S.afterBots = [];
     saveQueue(); ta.value = ''; S.files = []; renderThumbs(); S.qOpen = true; renderQueue(); return;
   }
   await sendNow(text, files, typeof textArg !== 'string');
 }
+// fait parler ce bot (caractère actif) ; renvoie false si ça échoue
+async function useBot(id) {
+  if (S.per?.active === id) return true;
+  try { S.per = await call('/api/work/persona', 'POST', { active: id }); S.headSig = ''; renderHead(); paintFace(); return true; } catch (e) { say(e.message, 'error'); return false; }
+}
 async function sendNow(text, files, fromComposer) {
   const ta = $('#w-text');
   try {
-    const id = await ensureSession(text);
+    // fil à plusieurs bots : une note (jamais affichée) dit au modèle qui il est et que les autres réponses ne sont pas les siennes
+    const me = S.per?.active || ''; const others = botsInThread(S.msgs).filter((b) => b !== me).map(botName);
+    if (me && others.length) text += multiNote(botName(me), others);
+    S.pendBot = { bot: me, at: Date.now() };
+    const id = await ensureSession(stripNote(text));
+    if (S.afterBots?.length) {
+      for (const b of S.afterBots) (S.queue[id] ||= []).push({ id: `q${Date.now()}${Math.random().toString(36).slice(2, 5)}`, text: turnText(b.name), files: [], bot: b.id });
+      S.afterBots = []; saveQueue(); S.qOpen = true;
+    }
     S.stick = true;
     S.msgs.push({ id: `tmp-${Date.now()}`, role: 'user', parts: [{ k: 'text', text }], done: true, nfiles: files.length });
     renderChat(true);

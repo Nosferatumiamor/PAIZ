@@ -4,6 +4,7 @@ import { modeControlsHtml, wireModeControls, locate } from '/modes.js';
 import { initTasksBar } from '/tasksbar.js';
 import { initMemory } from '/memory.js';
 import { initHome, switchHtml } from '/home.js';
+import { initSaltCard } from '/saltcard.js';
 import { getLang, setLang } from '/i18n.js';
 import { mountToolBudget, chooseToolProfile } from '/toolbudget.js';
 import { blip, blipSettings, setBlipSettings, VOICES, stopBlips, voiceKeyFor, setVoiceFor } from '/blips.js';
@@ -1037,12 +1038,17 @@ async function talkTo(id, dir) {
   S.headSig = ''; renderHead(); paintFace();
   if (dir) openProject(dir); else { setHome(false); openTest(); }
 }
+const CARD = initSaltCard({
+  call, say, esc, FACES, faceOf: (id) => faceOf(id), setFace, VOICES, voiceKeyFor, setVoiceFor, blip,
+  onSaved: () => { HOME.reloadSalts(); loadPersona(); },
+});
 const HOME = initHome({
   el: null, call, say, esc, getS: () => S, faceOf: (id) => faceOf(id), aliasOf: (d) => loadAliases()[normDir(d)],
   inTrash, sessTrashed, openProject, newProject, talkTo, openPersona: (id) => openPersona(id), startService,
   langLabel: () => (getLang() === 'en' ? 'FR' : 'EN'), toggleLang: () => setLang(getLang() === 'en' ? 'fr' : 'en'),
   onPreheat: () => { S.headSig = ''; renderHead(); },
   hasProject: () => !!(S.cur || S.folder), toProject: () => setHome(false),
+  openCard: (id) => CARD.open(id), newSalt: (t) => CARD.create(t), saltTemplates: () => CARD.templates(),
 });
 
 let started = false; let timer = null; let opening = false;

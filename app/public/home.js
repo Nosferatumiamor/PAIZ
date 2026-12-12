@@ -8,7 +8,7 @@ export const norm = (d) => String(d || '').replace(/\//g, '\\').replace(/\\+$/, 
 export function switchHtml(id, on, title) { return `<button class="z-switch ${on ? 'on' : ''}" id="${id}" role="switch" aria-checked="${on}" title="${title}"><i></i></button>`; }
 
 export function initHome(ctx) {
-  const { call, say, esc, getS, faceOf, openProject, newProject, openPersona, startService } = ctx;
+  const { call, say, esc, getS, faceOf, openProject, newProject, startService } = ctx;
   let el = ctx.el;
   const H = { salts: null, meta: new Map(), tasks: [], pre: null, sel: '', q: '', drop: false, all: false, sig: '' };
   const base = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
@@ -106,7 +106,7 @@ export function initHome(ctx) {
     const selName = H.sel ? nameOf(H.sel) : ''; const on = !!H.sel && norm(H.sel) === norm(preDir());
     el.innerHTML = `<div class="z-home${H.shown ? '' : ' first'}">
       <header class="z-hero"><img class="z-logo" src="/v2/logo.webp" alt=""><h1 class="z-title">PA<b>IZ</b></h1>
-        <nav class="z-nav">${ctx.hasProject?.() ? '<button data-proj="1" title="Revenir à la dernière discussion ouverte">Projet</button>' : ''}<button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
+        <nav class="z-nav"><button class="on" title="Accueil : bots et projets" aria-current="page">Accueil</button><button data-proj="1" title="Revenir à la dernière discussion ouverte">Projet</button><button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
       <section class="z-nest" aria-label="NEST">
         <div class="z-row">${bots.map(pebble).join('')}<div class="z-peb z-new"><button class="z-face" id="h-newsalt" title="Nouveau SALT : un caractère, une mission"><span>＋</span></button><div class="z-pname">Nouveau SALT</div></div></div>
       </section>
@@ -125,7 +125,15 @@ export function initHome(ctx) {
     qi.oninput = () => { H.q = qi.value; H.all = false; H.drop = true; render(true); };
     qi.onkeydown = (e) => { if (e.key === 'Escape') { H.drop = false; H.q = ''; H.all = false; qi.blur(); render(true); } else if (e.key === 'Enter') { el.querySelector('.h-drop [data-open]')?.click(); } };
     el.querySelector('#h-newproj').onclick = newProject;
-    el.querySelector('#h-newsalt').onclick = () => openPersona(null);
+    el.querySelector('#h-newsalt').onclick = async (e) => { // « Nouveau SALT » : vierge ou d'après un modèle
+      e.stopPropagation(); document.querySelector('.z-tpl')?.remove();
+      const r = e.currentTarget.getBoundingClientRect(); const ts = await ctx.saltTemplates().catch(() => []); // la position avant l'attente : currentTarget s'efface ensuite
+      const m = document.createElement('div'); m.className = 'z-tpl'; m.style.left = `${r.left + r.width / 2}px`; m.style.top = `${r.bottom + 8}px`;
+      m.innerHTML = ts.slice().reverse().map((t) => `<button data-tpl="${esc(t.id)}"><img src="/v2/faces/${esc(t.face)}-normal.webp" alt=""><span><b>${esc(t.id === 'vierge' ? 'SALT vierge' : t.name)}</b><small>${esc(t.role || 'Un caractère, un métier : à toi de le composer')}</small></span></button>`).join('');
+      document.body.appendChild(m);
+      m.querySelectorAll('[data-tpl]').forEach((b) => { b.onclick = () => { m.remove(); ctx.newSalt(b.dataset.tpl); }; });
+      setTimeout(() => document.addEventListener('mousedown', function off(ev) { if (!ev.target.closest('.z-tpl')) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
+    };
     el.querySelector('#h-start')?.addEventListener('click', startService);
     el.querySelector('#h-pre')?.addEventListener('click', () => setPreheat(on ? '' : H.sel));
     el.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => leave(() => window.paizV2?.setGroup(b.dataset.go)); });
@@ -142,7 +150,7 @@ export function initHome(ctx) {
     el.querySelectorAll('[data-wake]').forEach((b) => { b.onclick = async () => { const bot = bots.find((x) => x.id === b.dataset.wake); try { H.salts = await call('/api/salt', 'POST', { id: bot.id, patch: { awake: !bot.awake } }); say(bot.awake ? `${bot.name} s'endort.` : `${bot.name} est réveillé.`); } catch (er) { say(er.message, 'error'); } render(true); }; });
     el.querySelectorAll('[data-bot]').forEach((b) => { b.onpointerdown = (e) => grab(e, b.dataset.bot, '', b.querySelector('img')?.src); });
     el.querySelectorAll('[data-pbot]').forEach((b) => { b.onpointerdown = (e) => { e.stopPropagation(); grab(e, b.dataset.pbot, b.dataset.from, b.src); }; b.onclick = (e) => e.stopPropagation(); });
-    el.querySelectorAll('[data-setup]').forEach((b) => { b.onclick = () => openPersona(b.dataset.setup); });
+    el.querySelectorAll('[data-setup]').forEach((b) => { b.onclick = () => ctx.openCard(b.dataset.setup); });
     el.querySelectorAll('[data-talk]').forEach((b) => { b.onclick = () => ctx.talkTo(b.dataset.talk, H.sel || list[0]?.dir || ''); });
   }
   // ------------------------------------------------------------ glisser-déposer des bots
@@ -167,7 +175,7 @@ export function initHome(ctx) {
     };
     const up = async () => {
       clearTimeout(hold); document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
-      if (!H.drag) { if (!from) openPersona(bot); return; } // clic court sur un bot du NEST : sa fiche
+      if (!H.drag) { if (!from) ctx.openCard(bot); return; } // clic court sur un bot du NEST : sa fiche
       ghost?.remove(); document.body.classList.remove('z-dragging'); over?.classList.remove('z-over');
       const to = over?.dataset.pick || ''; H.drag = null;
       const name = H.salts?.bots.find((x) => x.id === bot)?.name || bot;

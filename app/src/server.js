@@ -48,7 +48,7 @@ import { listGroups, createGroup, deleteGroup, updateGroup, parkGroup, recallGro
 import { linksForAll, moveInfo, moveModel, mergeRoots } from './placement.js';
 import { setupState, markSetupDone, installOpencode, opencodeJob } from './setup.js';
 import { listProjects, saveProjects, patchProject, folderSize, revealFolder } from './projects.js';
-import { listSalts, patchSalt } from './salt.js';
+import { listSalts, patchSalt, createSalt, deleteSalt, BLOCKS, SLOTS, TEMPLATES } from './salt.js';
 import { getPreheat, setPreheat } from './preheat.js';
 import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
@@ -326,9 +326,15 @@ export function createServer(db) {
         }
       }
       // ---- SALT : les bots du NEST (écran d'accueil)
+      if (req.method === 'GET' && pathname === '/api/salt/blocks') { sendJson(res, 200, { blocks: BLOCKS, slots: SLOTS, templates: TEMPLATES.map(({ id, name, face, role }) => ({ id, name, face, role })) }); return; }
       if (pathname === '/api/salt') {
         if (req.method === 'GET') { sendJson(res, 200, listSalts(db)); return; }
-        if (req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, patchSalt(db, String(b.id || ''), b.patch || {})); return; }
+        if (req.method === 'POST') {
+          const b = await readBody(req);
+          if (b.create) { const id = createSalt(db, b.create); sendJson(res, 200, { ...listSalts(db), created: id }); return; }
+          if (b.remove) { deleteSalt(db, String(b.remove)); sendJson(res, 200, listSalts(db)); return; }
+          sendJson(res, 200, patchSalt(db, String(b.id || ''), b.patch || {})); return;
+        }
       }
       if (req.method === 'GET' && pathname === '/api/work/projects/size') { sendJson(res, 200, await folderSize(url.searchParams.get('dir'))); return; }
       if (req.method === 'POST' && pathname === '/api/work/projects/reveal') { revealFolder((await readBody(req)).dir); sendJson(res, 200, { ok: true }); return; }

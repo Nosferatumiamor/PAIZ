@@ -3,7 +3,7 @@
 // (mission, cerveau, mode, outils, raccourci, destination, éveil), dans la clé `salt.bots` des réglages : { [idDuCaractère]: {...} }.
 // Un caractère supprimé fait disparaître son SALT ; ses réglages restent en base (inoffensifs) au cas où il reviendrait.
 import { getSetting, setSetting } from './db.js';
-import { listPersonas } from './persona.js';
+import { listPersonas, savePersona, removePersona } from './persona.js';
 
 const KEY = 'salt.bots';
 // rôle par défaut des caractères fournis (une ligne, affichée sous le nom)
@@ -18,8 +18,77 @@ const FACE = { assistant: 'assistant', concis: 'assistant', leo: 'leo', lea: 'le
 export const BRAINS = ['dialogue', 'mule']; // dialogue = Gemma (modèle de discussion), mule = Qwen coder (gros travaux)
 export const OUTPUTS = ['chat', 'notify', 'clipboard', 'file'];
 
+// ---- Blocs de fonction (« matérias ») : ce qu'on enchâsse dans un SALT pour lui donner son métier.
+// kind : fonction (vert, ce qu'il fait), declencheur (bleu, quand il se réveille), sortie (jaune, où va le résultat), cerveau (violet, avec quoi il pense).
+// Ce module ne fait que décrire et ranger la configuration ; l'exécution (raccourci global, capture de sélection…) viendra avec le démon des SALT.
+const LANGS = [['auto', 'Détecter'], ['fr', 'Français'], ['en', 'Anglais'], ['es', 'Espagnol'], ['de', 'Allemand'], ['it', 'Italien'], ['ja', 'Japonais'], ['zh', 'Chinois']];
+export const BLOCKS = [
+  { type: 'translate', kind: 'fonction', icon: '🌐', label: 'Traduction', desc: 'Traduit le texte reçu.', params: [
+    { k: 'from', label: 'De', type: 'select', options: LANGS, def: 'auto' },
+    { k: 'to', label: 'Vers', type: 'select', options: LANGS.slice(1).concat([['swap', 'Français ⇄ Anglais']]), def: 'swap' },
+    { k: 'style', label: 'Style', type: 'select', options: [['fidele', 'Fidèle'], ['naturel', 'Naturel'], ['formel', 'Formel']], def: 'naturel' }] },
+  { type: 'summarize', kind: 'fonction', icon: '📝', label: 'Résumé', desc: 'Résume le texte reçu.', params: [
+    { k: 'size', label: 'Longueur', type: 'select', options: [['ligne', 'Une ligne'], ['court', 'Court'], ['points', 'Points clés']], def: 'court' }] },
+  { type: 'correct', kind: 'fonction', icon: '✏️', label: 'Correction', desc: "Corrige l'orthographe et la grammaire, sans changer le sens.", params: [] },
+  { type: 'websearch', kind: 'fonction', icon: '🔎', label: 'Recherche en ligne', desc: 'Peut chercher sur le web (Exa) avant de répondre. Tes requêtes partent sur Internet.', params: [
+    { k: 'max', label: 'Résultats', type: 'select', options: [['3', '3'], ['5', '5'], ['10', '10']], def: '5' }] },
+  { type: 'explain', kind: 'fonction', icon: '💡', label: 'Explication', desc: 'Explique simplement ce qu’on lui donne (texte, code, erreur).', params: [] },
+  { type: 'code', kind: 'fonction', icon: '⌨️', label: 'Code', desc: 'Peut lire et modifier les fichiers du projet (outils OpenCode).', params: [] },
+  { type: 'custom', kind: 'fonction', icon: '✨', label: 'Consigne libre', desc: 'Une consigne à toi, ajoutée à sa mission.', params: [
+    { k: 'text', label: 'Consigne', type: 'text', def: '' }] },
+  { type: 'hotkey', kind: 'declencheur', icon: '⌨', label: 'Raccourci', desc: 'Un raccourci clavier le réveille (seulement quand il est éveillé).', params: [
+    { k: 'keys', label: 'Touches', type: 'text', def: 'Ctrl+Alt+T' }] },
+  { type: 'selection', kind: 'declencheur', icon: '🖱', label: 'Texte sélectionné', desc: 'Il reçoit le texte sélectionné dans n’importe quelle appli.', params: [] },
+  { type: 'mention', kind: 'declencheur', icon: '@', label: 'Mention @', desc: 'On l’appelle dans une discussion avec @nom.', params: [] },
+  { type: 'notify', kind: 'sortie', icon: '🔔', label: 'Notification', desc: 'Le résultat s’affiche en notification.', params: [] },
+  { type: 'clipboard', kind: 'sortie', icon: '📋', label: 'Presse-papier', desc: 'Le résultat est copié, prêt à coller.', params: [] },
+  { type: 'file', kind: 'sortie', icon: '📄', label: 'Fichier', desc: 'Le résultat est ajouté à un fichier.', params: [
+    { k: 'path', label: 'Fichier', type: 'text', def: '' }] },
+  { type: 'chat', kind: 'sortie', icon: '💬', label: 'Discussion', desc: 'Il répond dans la discussion.', params: [] },
+  { type: 'brain', kind: 'cerveau', icon: '🧠', label: 'Cerveau', desc: 'Le modèle qui pense : Gemma pour le dialogue, Qwen (« mule ») pour les gros travaux.', params: [
+    { k: 'model', label: 'Modèle', type: 'select', options: [['dialogue', 'Dialogue (Gemma)'], ['mule', 'Mule (Qwen coder)']], def: 'dialogue' }] },
+  { type: 'speed', kind: 'cerveau', icon: '⚡', label: 'Vitesse', desc: 'Sobre ou rapide : le mode du moteur quand ce SALT travaille.', params: [
+    { k: 'mode', label: 'Mode', type: 'select', options: [['auto', 'Automatique'], ['eco', 'Sobre'], ['normal', 'Normal'], ['rapide', 'Rapide']], def: 'auto' }] },
+];
+export const SLOTS = 8;
+const BYTYPE = new Map(BLOCKS.map((b) => [b.type, b]));
+function cleanBlocks(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, SLOTS).map((x) => {
+    const def = BYTYPE.get(x?.type); if (!def) return null;
+    const p = {};
+    for (const d of def.params) {
+      const v = String(x.p?.[d.k] ?? d.def).slice(0, d.type === 'text' ? 400 : 40);
+      p[d.k] = d.type === 'select' && !d.options.some(([o]) => o === v) ? d.def : v;
+    }
+    return { type: def.type, p };
+  }).filter(Boolean);
+}
+// Modèles de SALT prêts à l'emploi : un caractère + des blocs déjà enchâssés
+export const TEMPLATES = [
+  { id: 'c4p1', name: 'C4P1', face: 'blip', role: 'Traduit le texte sélectionné, au raccourci',
+    text: 'Tu es C4P1, un droïde traducteur. Tu traduis le texte reçu, sans commentaire ni guillemets : seulement la traduction, en gardant le ton, la mise en forme et les noms propres.',
+    blocks: [{ type: 'hotkey', p: { keys: 'Ctrl+Alt+T' } }, { type: 'selection' }, { type: 'translate', p: { from: 'auto', to: 'swap', style: 'naturel' } }, { type: 'clipboard' }, { type: 'notify' }, { type: 'brain', p: { model: 'dialogue' } }] },
+  { id: 'vierge', name: 'Nouveau SALT', face: 'blup', role: '', text: '', blocks: [{ type: 'chat' }, { type: 'brain', p: { model: 'dialogue' } }] },
+];
+// Crée un SALT : un caractère perso + ses réglages. Renvoie son identifiant.
+export function createSalt(db, { template = 'vierge', name } = {}) {
+  const t = TEMPLATES.find((x) => x.id === template) || TEMPLATES.at(-1);
+  const id = savePersona(db, { name: String(name || t.name).slice(0, 60), text: t.text });
+  const all = readAll(db); all[id] = { face: t.face, mission: t.role, blocks: cleanBlocks(t.blocks), awake: false }; setSetting(db, KEY, JSON.stringify(all));
+  return id;
+}
+export function deleteSalt(db, id) {
+  const b = listSalts(db).bots.find((x) => x.id === id);
+  if (!b) throw new Error('SALT inconnu.');
+  if (b.builtin) throw new Error('Un caractère fourni ne se supprime pas (tu peux l’endormir).');
+  removePersona(db, id);
+  const all = readAll(db); delete all[id]; setSetting(db, KEY, JSON.stringify(all));
+}
+
 function readAll(db) { try { const o = JSON.parse(getSetting(db, KEY, '{}')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } }
 
+const hk = (m) => cleanBlocks(m.blocks).find((x) => x.type === 'hotkey')?.p.keys || ''; // le raccourci vient du bloc Raccourci
 export function listSalts(db) {
   const { profiles, active } = listPersonas(db); const meta = readAll(db);
   const bots = profiles.filter((p) => p.id !== 'aucun').map((p) => {
@@ -27,16 +96,16 @@ export function listSalts(db) {
     return {
       id: p.id, name: p.name.replace(/\s*\(.*\)\s*$/, ''), persona: p.id, builtin: !!p.builtin,
       role: m.mission || ROLE[p.id] || (String(p.text || '').split(/[.!?\n]/)[0].slice(0, 70) || 'Caractère perso'),
-      mission: m.mission || '', face: m.face || FACE[p.id] || 'assistant',
-      brain: BRAINS.includes(m.brain) ? m.brain : 'dialogue', mode: m.mode || 'auto', tools: m.tools || 'auto',
-      hotkey: m.hotkey || '', output: OUTPUTS.includes(m.output) ? m.output : 'chat',
+      mission: m.mission || '', face: m.face || FACE[p.id] || 'assistant', voice: m.voice || '', text: p.text,
+      brain: cleanBlocks(m.blocks).find((x) => x.type === 'brain')?.p.model || (BRAINS.includes(m.brain) ? m.brain : 'dialogue'), mode: m.mode || 'auto', tools: m.tools || 'auto',
+      hotkey: hk(m) || m.hotkey || '', output: OUTPUTS.includes(m.output) ? m.output : 'chat', blocks: cleanBlocks(m.blocks),
       awake: m.awake !== undefined ? !!m.awake : p.id === active, speaking: p.id === active,
     };
   });
   return { bots, active };
 }
 
-const STR = { mission: 300, face: 40, mode: 40, tools: 40, hotkey: 40 };
+const STR = { mission: 300, face: 40, mode: 40, tools: 40, hotkey: 40, voice: 40 };
 export function patchSalt(db, id, patch = {}) {
   if (!listSalts(db).bots.some((b) => b.id === id)) throw new Error('SALT inconnu.');
   const all = readAll(db); const m = { ...(all[id] || {}) };
@@ -44,6 +113,7 @@ export function patchSalt(db, id, patch = {}) {
   if (BRAINS.includes(patch.brain)) m.brain = patch.brain;
   if (OUTPUTS.includes(patch.output)) m.output = patch.output;
   if (typeof patch.awake === 'boolean') m.awake = patch.awake;
+  if (Array.isArray(patch.blocks)) m.blocks = cleanBlocks(patch.blocks);
   all[id] = m; setSetting(db, KEY, JSON.stringify(all));
   return listSalts(db);
 }

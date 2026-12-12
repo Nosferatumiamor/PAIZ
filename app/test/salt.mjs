@@ -52,3 +52,11 @@ assert.deepEqual(P.listProjects(db).projects.find((x) => x.dir === D).bots, ['le
 P.patchProject(db, D, { removeBot: 'lea' }); P.saveProjects(db, { projects: [D] });
 assert.deepEqual(P.listProjects(db).projects.find((x) => x.dir === D).bots, ['hal'], 'retrait, gardé à la sauvegarde');
 console.log('  ✔ projets : bots posés et retirés');
+const cid = SALT.createSalt(db, { template: 'c4p1' });
+let c = SALT.listSalts(db).bots.find((b) => b.id === cid);
+assert.equal(c.name, 'C4P1'); assert.equal(c.hotkey, 'Ctrl+Alt+T', 'le raccourci vient du bloc'); assert.ok(c.blocks.some((x) => x.type === 'translate' && x.p.to === 'swap'));
+c = SALT.patchSalt(db, cid, { blocks: [{ type: 'translate', p: { to: 'klingon' } }, { type: 'nope' }, { type: 'brain', p: { model: 'mule' } }] }).bots.find((b) => b.id === cid);
+assert.deepEqual(c.blocks.map((x) => x.type), ['translate', 'brain'], 'bloc inconnu ignoré'); assert.equal(c.blocks[0].p.to, 'swap', 'option inconnue -> défaut'); assert.equal(c.brain, 'mule');
+assert.throws(() => SALT.deleteSalt(db, 'lea'), /fourni/); SALT.deleteSalt(db, cid);
+assert.ok(!SALT.listSalts(db).bots.some((b) => b.id === cid));
+console.log('  ✔ SALT : blocs (matérias) validés, modèle C4P1, suppression');

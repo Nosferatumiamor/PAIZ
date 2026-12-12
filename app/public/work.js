@@ -161,18 +161,17 @@ function openStream() {
 function frame() {
   root.innerHTML = `<div class="w-home" id="w-home"></div><div class="work">
     <aside class="work-side">
-      <button class="btn w-homebtn" id="w-homebtn" title="Retour à l'accueil : NEST et projets récents">⌂ Accueil</button>
+      <button class="w-sidefold" id="w-sidefold" title="Rabattre la colonne">«</button>
       <button class="btn primary big hidden" id="w-new">＋ Nouveau projet</button>
       <div id="w-newbox" class="w-newbox hidden"><input class="input" id="w-dir" placeholder="Dossier, ex. D:/005-GIT/mon-projet"><button class="btn" id="w-browse" title="Parcourir les dossiers">📁 Parcourir…</button><button class="btn primary" id="w-dirok">Créer</button></div>
       <button class="btn w-testbtn" id="w-testbtn" title="Discuter avec le modèle chargé, sans projet ni session">🧪 Test</button>
       <div id="w-list" class="w-list"></div>
-      <div id="w-tasks" class="w-tasks"></div>
       <div id="w-trash" class="w-trash"></div>
       <button class="btn ghost w-archbtn" id="w-archbtn" title="Tous les projets et conversations, où ils sont">🗄 Archive</button>
     </aside>
     <section class="work-main">
       <div class="work-head" id="w-head"></div>
-      <div class="work-chat-wrap" id="w-wrap"><button class="w-face" id="w-face" title="Caractère du modèle : changer de caractère ou de visage"><img id="w-face-img" alt=""></button><button class="btn small w-todo" id="w-todo" title="Bloc-notes du projet : les idées à ne pas oublier">📝 To-do</button><button class="btn small w-todo w-memb" id="w-mem" title="Mémoire : ce que les assistants retiennent du projet et de toi">🧠 Mémoire</button><div class="w-cast" id="w-cast"></div><button class="btn small w-todo w-tbb" id="w-tbbtn" title="Outils de l'agent : profils d'usage (discussion, code, recherche…) et allègement du prompt">⚖ Outils</button><div class="work-chat" id="w-chat"></div><div class="w-prev hidden" id="w-prev"></div><div class="w-start hidden" id="w-start"></div><div class="w-test hidden" id="w-test"></div><div class="w-hint hidden" id="w-hint">Sélectionne un projet et une session.</div><button class="btn primary w-down hidden" id="w-down">↓ nouveau texte</button></div>
+      <div class="work-chat-wrap" id="w-wrap"><button class="w-face" id="w-face" title="Caractère du modèle : changer de caractère ou de visage"><img id="w-face-img" alt=""></button><div class="w-rail"><button class="w-railb" id="w-gear" title="Réglages généraux : réponses, moteur, outils, sons">⚙</button><button class="w-railb" id="w-workbtn" title="Work : tâches, to-do, mémoire, outils, jetons">🧰</button></div><div class="w-workpan" id="w-workpan" hidden><div class="w-wph"><b>🧰 Work</b><span class="grow"></span><button class="btn small ghost" id="w-workx" title="Fermer">✕</button></div><div class="w-wpbtns"><button class="btn small w-todo" id="w-todo" title="Bloc-notes du projet : les idées à ne pas oublier">📝 To-do</button><button class="btn small w-todo w-memb" id="w-mem" title="Mémoire : ce que les assistants retiennent du projet et de toi">🧠 Mémoire</button><button class="btn small" id="w-usagebtn" title="Consommation de jetons : local et distant">📊 Jetons</button><button class="btn small w-todo w-tbb" id="w-tbbtn" title="Outils de l'agent : profils d'usage (discussion, code, recherche…) et allègement du prompt">⚖ Outils</button></div><div id="w-tasks" class="w-tasks"></div></div><div class="w-cast" id="w-cast"></div><div class="work-chat" id="w-chat"></div><div class="w-prev hidden" id="w-prev"></div><div class="w-start hidden" id="w-start"></div><div class="w-test hidden" id="w-test"></div><div class="w-hint hidden" id="w-hint">Sélectionne un projet et une session.</div><button class="btn primary w-down hidden" id="w-down">↓ nouveau texte</button></div>
       <div class="w-planbar hidden" id="w-planbar"></div>
       <div class="work-bar" id="w-bar"></div>
       <div class="work-controls" id="w-controls"></div>
@@ -195,8 +194,15 @@ function frame() {
   $('#w-new').onclick = () => { $('#w-newbox').classList.toggle('hidden'); $('#w-dir').value ||= localStorage.getItem('paiz.workdir') || ''; $('#w-dir').focus(); };
   $('#w-dirok').onclick = () => startProject($('#w-dir').value.trim());
   $('#w-testbtn').onclick = openTest;
-  $('#w-homebtn').onclick = () => setHome(true);
+  const fold = (on) => { root.querySelector('.work').classList.toggle('side-off', on); $('#w-sidefold').textContent = on ? '»' : '«'; $('#w-sidefold').title = on ? 'Déplier la colonne' : 'Rabattre la colonne'; localStorage.setItem('paiz.sidefold', on ? '1' : ''); };
+  $('#w-sidefold').onclick = () => fold(!root.querySelector('.work').classList.contains('side-off'));
+  fold(localStorage.getItem('paiz.sidefold') === '1');
   $('#w-archbtn').onclick = openArchive;
+  $('#w-gear').onclick = (e) => { e.stopPropagation(); openGear(e.currentTarget); };
+  $('#w-usagebtn').onclick = openUsage;
+  const workOpen = (on) => { $('#w-workpan').hidden = !on; $('#w-workbtn').classList.toggle('on', on); localStorage.setItem('paiz.workpan', on ? '1' : ''); };
+  $('#w-workbtn').onclick = () => workOpen($('#w-workpan').hidden); $('#w-workx').onclick = () => workOpen(false);
+  workOpen(localStorage.getItem('paiz.workpan') === '1');
   $('#w-tbbtn').onclick = () => { $('#w-tb').classList.remove('hidden'); mountToolBudget($('#w-tb-body')); };
   $('#w-tb-x').onclick = () => $('#w-tb').classList.add('hidden');
   $('#w-arch-x').onclick = () => $('#w-arch').classList.add('hidden');
@@ -334,6 +340,7 @@ async function purgeTrash() {
 }
 function renderTrash() {
   const el = $('#w-trash'); if (!el) return;
+  if (!S.trash.length) { el.innerHTML = ''; return; } // plus de corbeille : on n'affiche que ce qui y traîne encore
   const days = (t) => Math.max(0, Math.ceil((WEEK - (Date.now() - t.at)) / 86400000));
   el.innerHTML = `<button class="btn ghost w-trash-h" id="w-trash-t">🗑 Corbeille (${S.trash.length}) ${S.trashOpen ? '▾' : '▸'}</button>${S.trashOpen && !S.trash.length ? '<div class="muted small" style="padding:6px 4px">Vide. Les projets et conversations jetés restent ici 7 jours.</div>' : ''}${S.trashOpen ? S.trash.map((t, i) => `<div class="w-trash-i"><span title="${esc(t.dir)}">${t.sid ? '💬 ' + esc(t.title) : '📁 ' + esc(base(t.dir))}</span><span class="muted small">${days(t)} j</span><button class="btn small" data-rest="${i}" title="Remettre dans la liste">Restaurer</button><button class="btn small danger" data-wipe="${i}" title="Effacer définitivement ses conversations">✕</button></div>`).join('') : ''}`;
   $('#w-trash-t').onclick = () => { S.trashOpen = !S.trashOpen; renderTrash(); };
@@ -402,7 +409,7 @@ function renderList() {
   const known = new Set(groups.map((g) => g.id));
   const by = { _main: [], _arch: [] }; for (const g of groups) by[g.id] = [];
   for (const x of ss) { const t = th[x.id] || {}; (t.archived ? by._arch : known.has(t.group) ? by[t.group] : by._main).push(x); }
-  const row = (x) => `<div class="w-srow"><button class="w-sess ${x.id === S.cur ? 'active' : ''}" data-id="${esc(x.id)}" title="${esc(x.title || '')} · double-clic pour renommer">${esc(x.title || 'Sans titre')}</button><button class="w-sx w-smenu" data-smenu="${esc(x.id)}" title="Ranger, archiver, fermer">⋯</button></div>`;
+  const row = (x) => `<div class="w-srow"><button class="w-sess ${x.id === S.cur ? 'active' : ''}" data-id="${esc(x.id)}" title="${esc(x.title || '')} · double-clic pour renommer">${esc(x.title || 'Sans titre')}</button><span class="w-sacts">${(th[x.id] || {}).archived ? `<button class="w-sx" data-unarch="${esc(x.id)}" title="Sortir des archives">↩</button>` : `<button class="w-sx" data-arch="${esc(x.id)}" title="Envoyer à l’archive (rien n’est supprimé)">⤓</button>`}<button class="w-sx" data-erase="${esc(x.id)}" title="Supprimer ce fil">✕</button><button class="w-sx w-smenu" data-smenu="${esc(x.id)}" title="Ranger dans un groupe">⋯</button></span></div>`;
   const grp = (id, name, list, opts = {}) => { const open = opts.open; return `<div class="w-grp ${opts.cls || ''}" data-grp="${id}"><div class="w-grph"><button class="w-grpt" data-gtog="${id}">${open ? '▾' : '▸'} ${esc(name)} <span class="muted">${list.length}</span></button>${opts.edit ? `<button class="w-sx w-gx" data-gedit="${id}" title="Renommer ou supprimer le groupe">✎</button>` : ''}</div>${open ? list.map(row).join('') || `<div class="w-gempty muted small">${opts.empty || 'Vide'}</div>` : ''}</div>`; };
   el.innerHTML = `<div class="w-proj"><span class="w-projn" title="${esc(dir)} · double-clic pour renommer">${esc(projName(dir))}</span><button class="btn small" data-newin="${esc(dir)}" title="Nouveau fil dans ce projet">＋ Fil</button></div>`
     + grp('_main', 'Fils', by._main, { open: gOpen[`${normDir(dir)}|_main`] !== false, empty: 'Aucun fil : « ＋ Fil » pour commencer.' })
@@ -424,6 +431,15 @@ function renderList() {
     if (n.trim()) patchMeta(dir, { groups: groups.map((x) => (x.id === g.id ? { ...x, name: n.trim() } : x)) });
     else patchMeta(dir, { groups: groups.filter((x) => x.id !== g.id) });
   }; });
+  const titleOf = (id) => S.sessions.find((x) => x.id === id)?.title || 'Sans titre';
+  el.querySelectorAll('[data-arch]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (confirm(`Envoyer « ${titleOf(b.dataset.arch)} » à l’archive ?\n\nRien n’est supprimé : il reste dans « Archives », en bas de la liste.`)) patchMeta(dir, { thread: { sid: b.dataset.arch, archived: true } }); }; });
+  el.querySelectorAll('[data-unarch]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); patchMeta(dir, { thread: { sid: b.dataset.unarch, archived: false } }); }; });
+  el.querySelectorAll('[data-erase]').forEach((b) => { b.onclick = async (e) => {
+    e.stopPropagation(); const id = b.dataset.erase;
+    if (!confirm(`Supprimer « ${titleOf(id)} » ?\n\nLa conversation est effacée pour de bon. (Pour la garder sans la voir, utilise ⤓ Archive.)`)) return;
+    if (S.cur === id) { S.cur = null; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = ''; }
+    await eraseOne(id); await refreshSessions(); renderAll();
+  }; });
   el.querySelectorAll('[data-smenu]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); threadMenu(b, dir, b.dataset.smenu, groups, th[b.dataset.smenu] || {}); }; });
   el.querySelector('.w-projn').ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); renameProject(dir, e.currentTarget); };
 }
@@ -433,7 +449,7 @@ function threadMenu(btn, dir, sid, groups, t) {
   const m = document.createElement('div'); m.className = 'w-tmenu'; const r = btn.getBoundingClientRect();
   m.style.left = `${Math.min(r.left, innerWidth - 240)}px`; m.style.top = `${r.bottom + 4}px`;
   const opt = (act, label, on) => `<button data-act="${act}" ${on ? 'class="on"' : ''}>${label}</button>`;
-  m.innerHTML = `<div class="w-tmh">Ranger dans</div>${opt('g:', 'Fils', !t.group && !t.archived)}${groups.map((g) => opt(`g:${g.id}`, esc(g.name), t.group === g.id && !t.archived)).join('')}<hr>${t.archived ? opt('unarch', '↩ Sortir des archives') : opt('arch', '🗄 Archiver')}${opt('close', '✕ Fermer (corbeille)')}`;
+  m.innerHTML = `<div class="w-tmh">Ranger dans</div>${opt('g:', 'Fils', !t.group && !t.archived)}${groups.map((g) => opt(`g:${g.id}`, esc(g.name), t.group === g.id && !t.archived)).join('')}`;
   document.body.appendChild(m);
   m.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => {
     const a = b.dataset.act; m.remove();
@@ -834,31 +850,18 @@ function renderChat(force) {
 function renderHead() {
   if (S.renaming) return;
   const s = S.sessions.find((x) => x.id === S.cur);
-  const snd = blipSettings().on;
-  const EYE = { live: ['👁', 'Œil : toujours prêt (chargé au lancement de PAIZ). Clic : à la demande'], demand: ['👁', 'Œil : à la demande (chargé pour une image, déchargé après 10 min). Clic : éteint'], off: ['👁', 'Œil éteint : les images ne sont pas vues. Clic : toujours prêt'] };
-  const em = S.eye?.mode || 'demand';
-  const eyeBtn = `<button class="btn small ghost w-eye ${em}" id="w-eye" title="${EYE[em][1]}" aria-label="${EYE[em][1]}">${EYE[em][0]}<small>${em === 'live' ? 'live' : em === 'demand' ? 'auto' : 'off'}</small></button>`;
-  const pdir = s?.location?.directory || S.folder || ''; const pon = !!pdir && normDir(pdir) === normDir(HOME.preheatDir());
-  const pre = pdir ? `<span class="w-pre" title="${pon ? 'Ce projet est en pré-chauffe (un seul projet à la fois)' : 'Pré-chauffer ce projet : service et modèle prêts d’avance, aussi au démarrage de PAIZ'}">♨ ${switchHtml('w-pre', pon, pon ? 'Couper la pré-chauffe' : 'Pré-chauffer ce projet')}</span>` : '';
-  const gear = pre + eyeBtn + `<button class="btn small ghost w-snd ${snd ? 'on' : ''}" id="w-snd" title="${snd ? 'Couper les sons de dialogue' : 'Activer les sons de dialogue (bips façon jeux rétro)'}" aria-label="${snd ? 'Couper les sons de dialogue' : 'Activer les sons de dialogue'}">${snd ? '🔊' : '🔇'}</button><label class="w-vol ${snd ? '' : 'off'}" title="Volume des sons de dialogue"><span class="w-vol-tri"><i style="width:${Math.round(blipSettings().vol * 100)}%"></i></span><input type="range" id="w-vol" min="0" max="100" value="${Math.round(blipSettings().vol * 100)}" aria-label="Volume des sons de dialogue"></label><button class="btn small ghost w-pergear" id="w-pergear" title="Caractère du modèle (pré-prompt)">⚙ ${esc(S.per ? (S.per.profiles.find((p) => p.id === S.per.active)?.name || 'Assistant') : 'Assistant')}</button>`;
   const sm = s?.model; const cloud = !!sm && sm.providerID && sm.providerID !== 'paiz';
-  const modelBtn = S.cur ? `<button class="btn small ghost w-modelbtn ${cloud ? 'cloud' : ''}" id="w-modelbtn" title="Choisir le modèle de cette session : local ou cloud gratuit (OpenCode)">${cloud ? `☁ ${esc(sm.id)}` : `🖥 ${esc(S.st?.engine?.lastAssetName || 'Local')}`} ▾</button><button class="btn small ghost" id="w-usagebtn" title="Consommation de jetons : local et distant">📊 Jetons</button>` : '';
+  const modelBtn = S.cur ? `<button class="btn small ghost w-modelbtn ${cloud ? 'cloud' : ''}" id="w-modelbtn" title="Modèle de cette session : local ou cloud gratuit (OpenCode) ; charger ou décharger le modèle local"><i class="w-engdot ${engState()}"></i>${cloud ? `☁ ${esc(sm.id)}` : `🖥 ${esc(S.st?.engine?.lastAssetName || 'Local')}`} ▾</button>` : '';
   const tabs = S.tabsBy[S.cur || ''] || [];
   if (S.tab !== 'chat' && !tabs.some((x) => x.id === S.tab)) S.tab = 'chat';
   const chatTitle = (S.cur || S.folder ? `<b>${esc(s?.title || 'Nouvelle session')}</b> <span class="muted">${esc(s?.location?.directory || S.folder)}</span>` : (S.st?.oc?.running ? `<b>🧪 Test :</b> ${testModelHtml()} <span class="muted">· aucun projet ni session sélectionné</span>` : '<span class="muted">Sélectionne un projet et une session.</span>'));
   const title = chatTitle;
-  const html = `<div class="w-tabs"><button class="w-tab ${S.tab === 'chat' ? 'active' : ''}" data-tab="chat" title="Retour à la conversation">${title}</button>${tabs.map((t) => `<div class="w-tab ${S.tab === t.id ? 'active' : ''} ${t.fresh ? 'new' : ''}" data-tab="${t.id}" title="${esc(t.title)}">🖼 <span class="w-tab-t">${esc(t.title)}</span><button class="w-tab-x" data-closetab="${t.id}" title="Fermer l'aperçu">✕</button></div>`).join('')}<span class="grow"></span>${modelBtn}${gear}</div>`;
+  const html = `<div class="w-tabs"><button class="w-tab ${S.tab === 'chat' ? 'active' : ''}" data-tab="chat" title="Retour à la conversation">${title}</button>${tabs.map((t) => `<div class="w-tab ${S.tab === t.id ? 'active' : ''} ${t.fresh ? 'new' : ''}" data-tab="${t.id}" title="${esc(t.title)}">🖼 <span class="w-tab-t">${esc(t.title)}</span><button class="w-tab-x" data-closetab="${t.id}" title="Fermer l'aperçu">✕</button></div>`).join('')}<span class="grow"></span>${modelBtn}</div>`;
   if (html !== S.headSig) {
     S.headSig = html; $('#w-head').innerHTML = html; TB?.refreshTodo?.();
-    $('#w-pergear').onclick = () => openPersona(); paintFace();
+    paintFace();
     if ($('#w-face')) $('#w-face').onclick = () => CARD.open(S.per?.active || 'assistant'); // la fiche SALT (nouvelle), plus l'ancienne
-    $('#w-vol').oninput = (e) => { const v = Number(e.target.value) / 100; setBlipSettings({ vol: v }); const i = e.target.parentElement.querySelector('i'); if (i) i.style.width = `${e.target.value}%`; };
-    $('#w-vol').onchange = (e) => { if (!blipSettings().on) { setBlipSettings({ on: true }); renderHead(); } blip('Volume.', S.per?.active, true); };
-    $('#w-eye').onclick = async () => { const nx = { live: 'demand', demand: 'off', off: 'live' }[S.eye?.mode || 'demand']; try { S.eye = await call('/api/eye', 'POST', { mode: nx }); say({ live: 'Œil toujours prêt : il se charge maintenant (processeur, ~2,5 Go de RAM).', demand: 'Œil à la demande : chargé pour une image, déchargé après 10 min.', off: 'Œil éteint : les images ne seront pas vues.' }[nx]); } catch (e) { say(e.message, 'error'); } renderHead(); };
-    $('#w-snd').onclick = () => { const on = !blipSettings().on; setBlipSettings({ on }); if ($('#w-blip-on')) $('#w-blip-on').checked = on; if (on) blip('Son activé.', S.per?.active, true); else stopBlips(); renderHead(); };
     if ($('#w-modelbtn')) $('#w-modelbtn').onclick = openModelMenu;
-    if ($('#w-pre')) $('#w-pre').onclick = () => HOME.setPreheat(pon ? '' : pdir);
-    if ($('#w-usagebtn')) $('#w-usagebtn').onclick = openUsage;
     $('#w-head').querySelectorAll('[data-tab]').forEach((el) => { el.onclick = (e) => { const x = e.target.closest('[data-closetab]'); if (x) { S.tabsBy[S.cur || ''] = (S.tabsBy[S.cur || ''] || []).filter((q) => q.id !== x.dataset.closetab); if (S.tab === x.dataset.closetab) S.tab = 'chat'; S.headSig = ''; renderHead(); return; } if (S.tab === el.dataset.tab) return; S.tab = el.dataset.tab; S.headSig = ''; renderHead(); }; });
   }
   syncPrev();
@@ -868,6 +871,12 @@ function renderHead() {
 }
 // ---- consommation de jetons (local / distant)
 const nf = (n) => Number(n || 0).toLocaleString('fr-FR');
+// état du moteur local, affiché dans la pastille du modèle (et son menu : charger / décharger)
+function engState() { const e = S.st?.engine; return e?.loading || (e?.running && !e?.responding) ? 'load' : e?.responding ? 'on' : 'off'; }
+function engineItem() {
+  const st = engState();
+  return `<div class="w-mh">Moteur local</div><button class="w-mi w-engmi" id="w-engmi" ${st === 'load' ? 'disabled' : ''}><b>${st === 'on' ? '⏏ Décharger le modèle' : st === 'load' ? '⏳ Chargement…' : '▶ Charger le modèle'}</b><span class="muted small">${st === 'on' ? 'libère la mémoire ; il se recharge au prochain message' : 'prépare le modèle local maintenant, sans attendre le premier message'}</span></button>`;
+}
 async function openUsage() {
   document.getElementById('w-usage')?.remove();
   const ov = document.createElement('div'); ov.id = 'w-usage'; ov.className = 'w-usage-ov';
@@ -901,10 +910,11 @@ async function openModelMenu(e) {
   const LV = { bad: ['🔴', 'données utilisées'], warn: ['🟡', 'conservé / limité'], ok: ['🟢', 'zéro rétention'], unk: ['⚪', 'non précisé'] };
   const item = (prov, id, label, sub, f) => `<button class="w-mi ${cur.providerID === prov && cur.id === id ? 'on' : ''}" data-p="${prov}" data-i="${esc(id)}"${f ? ` title="${esc(f.note)}"` : ''}><b>${label}</b><span class="muted small">${f ? `<span class="w-lv ${f.level}" title="${esc(f.note)}">${LV[f.level][0]} ${LV[f.level][1]}</span>${f.limit ? ` · ${esc(f.limit)}` : ''} · ` : ''}${sub || ''}</span></button>`;
   m.innerHTML = `<div class="w-mh">Modèle de cette session</div>${item('paiz', 'local', '🖥 Local', S.st?.engine?.lastAssetName ? esc(S.st.engine.lastAssetName) : 'ton modèle chargé dans PAIZ')}
-    <div class="w-mh">☁ OpenCode Free Cloud Models</div>${free.length ? free.map((f) => item('opencode', f.id, esc(f.name), f.context ? `${Math.round(f.context / 1000)}k${f.tools ? '' : ' · sans outils'}` : '', f)).join('') : '<div class="muted small" style="padding:6px 10px">Aucun modèle gratuit disponible.</div>'}
+    ${engineItem()}<div class="w-mh">☁ OpenCode Free Cloud Models</div>${free.length ? free.map((f) => item('opencode', f.id, esc(f.name), f.context ? `${Math.round(f.context / 1000)}k${f.tools ? '' : ' · sans outils'}` : '', f)).join('') : '<div class="muted small" style="padding:6px 10px">Aucun modèle gratuit disponible.</div>'}
     <div class="warn-box small" style="margin:6px"><span class="badge tw">cloud</span>&nbsp;Les messages et les fichiers lus par l'outil partent chez le fournisseur : 🔴 = données utilisées / journalisées, 🟡 = conservées ou limitées, 🟢 = zéro rétention annoncée (d'après la doc OpenCode, à vérifier). Passe la souris sur un modèle pour le détail.</div>
     <div class="muted small" style="margin:4px 8px 8px">💳 Aucun compte ni clé de paiement OpenCode n'est branché dans PAIZ : ces modèles passent par l'accès public gratuit, aucune facturation n'est possible. Les limites d'usage ne sont pas annoncées par OpenCode (sauf LongCat) : au-delà, attends-toi à un refus temporaire.</div>`;
-  m.querySelectorAll('.w-mi').forEach((b) => { b.onclick = async () => {
+  if ($('#w-engmi')) $('#w-engmi').onclick = async (ev) => { ev.stopPropagation(); close(); try { await call(engState() === 'on' ? '/api/work/engine/unload' : '/api/work/engine/load', 'POST', {}); } catch (err) { say(err.message, 'error'); } poll(); };
+  m.querySelectorAll('.w-mi[data-p]').forEach((b) => { b.onclick = async () => {
     const prov = b.dataset.p; const id = b.dataset.i; close();
     if (prov === 'opencode' && !localStorage.getItem('paiz.cloudOk') && !confirm("Passer cette session sur un modèle cloud gratuit ?\n\nTes messages et les extraits de fichiers lus par le modèle partent sur Internet vers le fournisseur (via OpenCode). Rien ne reste privé sur ta machine pendant ce temps.\n\nTu pourras revenir au modèle local à tout moment (la conversation est conservée).")) return;
     if (prov === 'opencode') { try { localStorage.setItem('paiz.cloudOk', '1'); } catch { /* ignoré */ } }
@@ -913,28 +923,37 @@ async function openModelMenu(e) {
 }
 const GEARS = [[0, 'Auto'], [1, '1 😇 Ange'], [2, '2 🙂'], [3, '3 😐'], [4, '4 😠'], [5, '5 😡'], [6, '6 🤬 Ultra']];
 const TPROFS = [['auto', '✨ Automatique'], ['chat', '💬 Discussion'], ['code', '⌨️ Code'], ['search', '🔎 Recherche'], ['full', '🧰 Complet']];
-// Réglages du bot : réponse max, température (chat de test) et vitesse du moteur (modes adaptatifs), dans un panneau à part
-function openBotSetup(btn) {
-  const old = document.getElementById('w-botpop'); if (old) { old.remove(); return; }
+// ⚙ réglages généraux (colonne de droite) : ce qui vaut pour tous les bots
+function openGear(btn) {
+  const old = document.getElementById('w-gearpop'); if (old) { old.remove(); return; }
   const st = S.st; const T = S.test; const isAuto = locate(st?.engine?.grid, st?.engine?.profile).where === 'auto';
-  const pop = document.createElement('div'); pop.id = 'w-botpop'; pop.className = 'w-botpop';
-  const pers = S.per?.profiles || [];
-  pop.innerHTML = `<div class="w-mh">Réglages du bot</div>
-    ${pers.length ? `<label class="w-sel" title="Caractère du modèle (pré-prompt), pris en compte au prochain message">Caractère <select id="wb-per">${pers.map((x) => `<option value="${esc(x.id)}" ${x.id === S.per.active ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
-    <button class="btn small ghost" id="wb-peredit" title="Modifier ou créer un caractère">✎ Modifier les caractères…</button>` : ''}
-    <label class="w-sel">Réponse max <input class="input" id="wb-max" type="number" min="16" max="8192" value="${esc(T.max)}"></label>
-    <label class="w-sel">Température <input class="input" id="wb-temp" type="number" min="0" max="2" step="0.1" value="${esc(T.temp)}"></label>
-    <label class="w-sel" title="Combien de la machine le mode adaptatif peut prendre (relance le moteur en quelques secondes, la conversation est gardée)">Vitesse <select id="wb-gear" ${isAuto ? '' : 'disabled'}>${GEARS.map(([v, l]) => `<option value="${v}" ${Number(st?.engine?.gear ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    ${isAuto ? '' : '<div class="muted small">La vitesse se règle en mode adaptatif : choisis « Adaptatif » dans la pastille du modèle, en haut.</div>'}`;
+  const s = S.sessions.find((x) => x.id === S.cur); const pdir = s?.location?.directory || S.folder || ''; const pon = !!pdir && normDir(pdir) === normDir(HOME.preheatDir());
+  const em = S.eye?.mode || 'demand'; const snd = blipSettings();
+  const pop = document.createElement('div'); pop.id = 'w-gearpop'; pop.className = 'w-botpop w-gearpop';
+  const row = (lab, ctl, help) => `<div class="w-grow"><label class="w-sel">${lab} ${ctl}</label>${help ? `<div class="muted small">${help}</div>` : ''}</div>`;
+  pop.innerHTML = `<div class="w-mh">⚙ Réglages généraux</div><div class="muted small" style="margin:-2px 0 8px">Valables pour tous les bots. Le caractère et le métier de chaque bot se règlent sur sa fiche (clic sur son visage).</div>
+    <div class="w-gsec">Réponses</div>
+    ${row('Réponse max', `<input class="input" id="wg-max" type="number" min="16" max="8192" value="${esc(T.max)}">`, 'Longueur maximale d’une réponse, en jetons (≈ ¾ de mot).')}
+    ${row('Température', `<input class="input" id="wg-temp" type="number" min="0" max="2" step="0.1" value="${esc(T.temp)}">`, '0 = toujours la même réponse, 1 = plus d’imagination.')}
+    <div class="w-gsec">Moteur</div>
+    ${row('Vitesse', `<select id="wg-gear" ${isAuto ? '' : 'disabled'}>${GEARS.map(([v, l]) => `<option value="${v}" ${Number(st?.engine?.gear ?? 0) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`, isAuto ? 'Combien de la machine le mode adaptatif peut prendre (le moteur se relance, la conversation est gardée).' : 'Se règle en mode adaptatif (pastille du modèle, en haut).')}
+    ${row('Outils de l’agent', `<select id="wg-tprof">${TPROFS.map(([v, l]) => `<option value="${v}" ${(st?.tools?.profile || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`, 'Ce que l’agent a le droit de faire (lire des fichiers, chercher, coder…). Moins d’outils = prompt plus court = réponse qui démarre plus vite. Automatique éteint tout seul les outils qui ne servent jamais.')}
+    ${pdir ? row('Pré-chauffe', switchHtml('wg-pre', pon, pon ? 'Couper' : 'Activer'), 'Garde le service et le modèle prêts d’avance pour ce salon, même au démarrage de PAIZ (un seul salon à la fois).') : ''}
+    ${row('Œil (images)', `<select id="wg-eye"><option value="live" ${em === 'live' ? 'selected' : ''}>Toujours prêt</option><option value="demand" ${em === 'demand' ? 'selected' : ''}>À la demande</option><option value="off" ${em === 'off' ? 'selected' : ''}>Éteint</option></select>`, 'Le petit modèle qui regarde les images que tu envoies. À la demande : chargé pour une image, déchargé après 10 min.')}
+    <div class="w-gsec">Confort</div>
+    ${row('Sons de dialogue', `${switchHtml('wg-snd', snd.on, snd.on ? 'Couper' : 'Activer')} <input type="range" id="wg-vol" min="0" max="100" value="${Math.round(snd.vol * 100)}" style="width:90px">`, 'Petits bips façon vieux jeux vidéo pendant que le texte s’affiche.')}`;
   document.body.appendChild(pop);
-  const r = btn.getBoundingClientRect(); pop.style.left = `${Math.max(8, r.left)}px`; pop.style.bottom = `${window.innerHeight - r.top + 6}px`;
+  const r = btn.getBoundingClientRect(); pop.style.top = `${r.top}px`; pop.style.right = `${innerWidth - r.left + 8}px`;
   pop.onclick = (e) => e.stopPropagation();
   setTimeout(() => document.addEventListener('click', function off() { pop.remove(); document.removeEventListener('click', off); }), 0);
-  if ($('#wb-per')) $('#wb-per').onchange = async (e) => { try { S.per = await call('/api/work/persona', 'POST', { active: e.target.value }); say(`Caractère : ${S.per.profiles.find((x) => x.id === S.per.active)?.name}`); S.headSig = ''; renderHead(); } catch (er) { say(er.message, 'error'); } };
-  if ($('#wb-peredit')) $('#wb-peredit').onclick = () => { pop.remove(); openPersona(); };
-  $('#wb-max').onchange = (e) => { T.max = Math.max(16, Number(e.target.value) || 1200); localStorage.setItem('paiz.bot.max', T.max); };
-  $('#wb-temp').onchange = (e) => { const v = Number(e.target.value); T.temp = Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : 0.7; localStorage.setItem('paiz.bot.temp', T.temp); };
-  $('#wb-gear').onchange = async (e) => { try { await call('/api/work/engine/gear', 'POST', { gear: Number(e.target.value) }); say(`Vitesse : ${GEARS.find(([v]) => v === Number(e.target.value))?.[1]} (le moteur se relance)`); } catch (er) { say(er.message, 'error'); } poll(); };
+  $('#wg-max').onchange = (e) => { T.max = Math.max(16, Number(e.target.value) || 1200); localStorage.setItem('paiz.bot.max', T.max); };
+  $('#wg-temp').onchange = (e) => { const v = Number(e.target.value); T.temp = Number.isFinite(v) ? Math.min(2, Math.max(0, v)) : 0.7; localStorage.setItem('paiz.bot.temp', T.temp); };
+  $('#wg-gear').onchange = async (e) => { try { await call('/api/work/engine/gear', 'POST', { gear: Number(e.target.value) }); say(`Vitesse : ${GEARS.find(([v]) => v === Number(e.target.value))?.[1]} (le moteur se relance)`); } catch (er) { say(er.message, 'error'); } poll(); };
+  $('#wg-tprof').onchange = async (e) => { try { await chooseToolProfile(e.target.value); say(`Outils : profil « ${TPROFS.find(([v]) => v === e.target.value)?.[1]} » (pris en compte à la prochaine requête).`); } catch (er) { say(er.message, 'error'); } poll(); };
+  if ($('#wg-pre')) $('#wg-pre').onclick = () => { HOME.setPreheat(pon ? '' : pdir); pop.remove(); };
+  $('#wg-eye').onchange = async (e) => { try { S.eye = await call('/api/eye', 'POST', { mode: e.target.value }); } catch (er) { say(er.message, 'error'); } };
+  $('#wg-snd').onclick = () => { const on = !blipSettings().on; setBlipSettings({ on }); if (on) blip('Son activé.', S.per?.active, true); else stopBlips(); pop.remove(); openGear(btn); };
+  $('#wg-vol').onchange = (e) => { setBlipSettings({ vol: Number(e.target.value) / 100, on: true }); blip('Volume.', S.per?.active, true); };
 }
 function renderControls() {
   const st = S.st; const eng = st?.engine; const act = st?.relay?.active; const as = act?.state;
@@ -951,17 +970,12 @@ function renderControls() {
     <button class="btn big w-play" id="w-pp" title="Mettre en pause avec un point de reprise" ${paused || crashed || as === 'pausing' || !(S.busy || act) ? 'disabled' : ''}>${as === 'pausing' ? '⏳ Mise en pause…' : '⏸ Pause'}</button>
     <button class="btn big danger" id="w-stop" ${S.busy || st?.relay?.active || S.test.sending ? '' : 'disabled'}>■ Stop</button>
     <button class="btn big ${paused || crashed ? 'primary' : ''}" id="w-resume" title="${paused ? 'Reprendre exactement là où le travail s’est arrêté' : crashed ? 'Relancer le moteur : le travail repart de son dernier point de reprise' : 'Relancer le travail interrompu'}" ${paused || crashed || canResume ? '' : 'disabled'}>↻ Reprendre</button>
-    <button class="btn" id="w-botset" title="Réponse max, température et vitesse du moteur">⚙ Réglages du bot</button>
     <span class="grow"></span>
     ${loading ? '<span class="muted">Chargement du modèle…</span>' : ''}
     ${modeControlsHtml(st?.engine, st?.engine?.profile, { where: 'w-where', how: 'w-mode' })}
-    <label class="w-sel" title="Ce que tu veux faire avec l'agent : moins d'outils = prompt plus court = réponse plus rapide au démarrage. Modifiable à tout moment (le changement fait relire le prompt une fois).">Outils <select id="w-tprof">${TPROFS.map(([v, l]) => `<option value="${v}" ${(st?.tools?.profile || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <button class="btn" id="w-model" ${loading ? 'disabled' : ''}>${eng?.responding ? 'Décharger le modèle' : 'Charger le modèle'}</button>
     <span class="muted small w-modehelp" title="${esc([st?.engine?.profileInfo?.[st?.engine?.profile]?.desc, st?.engine?.profileInfo?.[st?.engine?.profile]?.conso].filter(Boolean).join(String.fromCharCode(10)))}">${esc([st?.engine?.profileInfo?.[st?.engine?.profile]?.desc, st?.engine?.profileInfo?.[st?.engine?.profile]?.conso].filter(Boolean).join(' · '))}</span>`;
   if (html === S.ctlSig) return; // rien n'a changé : on ne touche pas aux boutons (une liste ouverte reste ouverte)
   S.ctlSig = html; $('#w-controls').innerHTML = html;
-  $('#w-tprof').onchange = async (e) => { try { await chooseToolProfile(e.target.value); say(`Outils : profil « ${TPROFS.find(([v]) => v === e.target.value)?.[1]} » (pris en compte à la prochaine requête).`); } catch (er) { say(er.message, 'error'); } poll(); };
-  $('#w-botset').onclick = (e) => { e.stopPropagation(); openBotSetup(e.currentTarget); };
   wireModeControls(st?.engine, st?.engine?.profile, { where: 'w-where', how: 'w-mode' }, async (profile) => {
     if (!confirm(`Passer en mode « ${st?.engine?.profileInfo?.[profile]?.label || profile} » recharge le modèle${st?.relay?.active ? ' et interrompt le travail en cours' : ''}. Continuer ?`)) { S.ctlSig = ''; renderControls(); return; }
     try { await call('/api/work/engine/load', 'POST', { profile }); say('Rechargement du modèle…'); } catch (er) { say(er.message, 'error'); } poll();
@@ -973,9 +987,6 @@ function renderControls() {
     poll();
   };
   $('#w-stop').onclick = () => { if (S.test.sending) { S.test.ac?.abort(); return; } $('#w-modal').classList.remove('hidden'); };
-  $('#w-model').onclick = async () => {
-    try { await call(eng?.responding ? '/api/work/engine/unload' : '/api/work/engine/load', 'POST', {}); } catch (e) { say(e.message, 'error'); } poll();
-  };
   $('#w-resume').onclick = async () => {
     try {
       if (crashed) { if (!eng?.responding && !eng?.running) { await call('/api/work/engine/load', 'POST', {}); say('Rechargement du modèle, le travail reprendra de son dernier point de reprise…'); } } // le relais se rattache tout seul au même travail

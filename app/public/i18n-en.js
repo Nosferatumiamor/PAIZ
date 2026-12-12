@@ -1672,7 +1672,25 @@ export const PAIRS = [["rangé","parked"],
 ["Bavard","Chatty"],
 ["Son histoire","Its history"],
 ["Pas encore de passé : son histoire s’écrit au fil des projets où il travaille.","No past yet: its history is written through the projects it works on."],
-["Ouvre d’abord un fil.","Open a thread first."]
+["Ouvre d’abord un fil.","Open a thread first."],
+["⚙ Réglages généraux","⚙ General settings"],
+["Confort","Comfort"],
+["Outils de l’agent","Agent tools"],
+["Œil (images)","Eye (images)"],
+["Toujours prêt","Always ready"],
+["À la demande","On demand"],
+["Éteint","Off"],
+["Moteur local","Local engine"],
+["▶ Charger le modèle","▶ Load the model"],
+["⏏ Décharger le modèle","⏏ Unload the model"],
+["⏳ Chargement…","⏳ Loading…"],
+["🧰 Work","🧰 Work"],
+["Rabattre la colonne","Fold the column"],
+["Déplier la colonne","Unfold the column"],
+["Supprimer ce fil","Delete this thread"],
+["Ranger dans un groupe","File in a group"],
+["Envoyer à l’archive (rien n’est supprimé)","Send to the archive (nothing is deleted)"],
+["Sortir des archives","Take out of the archive"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

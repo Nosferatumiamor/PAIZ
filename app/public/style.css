@@ -1355,3 +1355,33 @@ body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important
 /* à plusieurs bots : To-do, Mémoire, Outils remontent en haut de la colonne, la pile des bots juste dessous */
 body.v2 .cast-on #w-todo { top: 10px; } body.v2 .cast-on .w-memb { top: 46px; } body.v2 .cast-on .w-tbb { top: 82px; }
 .cast-on .w-cast { top: 128px; }
+/* ---- feng shui de la page de discussion : colonne de droite = ⚙ + 🧰 Work + bots ---- */
+.w-rail { position: absolute; top: 10px; right: 8px; z-index: 4; width: 68px; display: flex; justify-content: center; gap: 6px; }
+.w-railb { appearance: none; width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel, rgba(255,255,255,.03)); color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1; }
+.w-railb:hover, .w-railb.on { color: var(--text); border-color: var(--accent); }
+body.v2 .w-face { top: 50px; }
+.w-cast, .cast-on .w-cast { top: 50px; }
+.w-workpan { position: absolute; top: 10px; right: 84px; z-index: 6; width: 290px; max-height: calc(100% - 20px); overflow: auto; background: var(--bg-2, #141b22); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
+.w-workpan[hidden] { display: none; }
+.w-wph { display: flex; align-items: center; margin-bottom: 8px; }
+.w-wpbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+.w-workpan .w-todo, .w-workpan .w-tbb, body.v2 .w-workpan .w-todo, body.v2 .w-workpan #w-todo, body.v2 .w-workpan .w-memb, body.v2 .w-workpan .w-tbb { position: static; width: auto; box-shadow: none; top: auto; right: auto; }
+.w-gsec { margin: 12px 0 4px; font: 800 10.5px/1 var(--sans, sans-serif); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.w-gearpop { width: 340px; max-width: 360px; max-height: 80vh; overflow: auto; }
+.w-gearpop .w-grow { margin: 6px 0 8px; } .w-gearpop .w-sel { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.w-gearpop .w-sel .input, .w-gearpop .w-sel select { width: 130px; }
+.w-engdot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #5b6670; vertical-align: 1px; }
+.w-engdot.on { background: #4fd8c4; box-shadow: 0 0 6px #4fd8c4; } .w-engdot.load { background: #ffd166; animation: wpulse 1s infinite alternate; }
+@keyframes wpulse { to { opacity: .35; } }
+.w-engmi[disabled] { opacity: .6; }
+/* colonne de gauche : rabattable ; fils : ⤓ archive, ✕ supprimer, ⋯ ranger (au survol) */
+.work.side-off { grid-template-columns: 22px 1fr; }
+.work.side-off .work-side > :not(.w-sidefold) { display: none !important; }
+.w-sidefold { appearance: none; align-self: flex-end; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; }
+.w-sidefold:hover { color: var(--text); background: rgba(255,255,255,.06); }
+.work.side-off .w-sidefold { align-self: center; }
+.w-srow .w-sess { padding-right: 8px; }
+.w-sacts { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: none; gap: 1px; background: var(--bg-2, #141b22); border-radius: 6px; padding: 1px; }
+.w-srow:hover .w-sacts, .w-srow.hov .w-sacts { display: flex; }
+.w-sacts .w-sx { position: static; transform: none; opacity: .85; width: 22px; height: 22px; padding: 0; font-size: 13px; }
+.w-workpan .w-tasks { margin-top: 12px; }

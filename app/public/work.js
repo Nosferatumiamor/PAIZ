@@ -658,8 +658,8 @@ function setFocus(dir, sid, bot) { const c = castOf(dir, sid).filter((b) => b !=
 function renderCast() {
   const el = $('#w-cast'); if (!el) return;
   const dir = curDir(); const sid = S.cur; const cast = dir && sid ? castOf(dir, sid) : [];
-  if (cast.length < 2) { el.innerHTML = ''; el.hidden = true; $('#w-face')?.classList.remove('hidden'); return; }
-  el.hidden = false; $('#w-face')?.classList.add('hidden'); // à plusieurs, la pile remplace le grand visage
+  if (cast.length < 2) { el.innerHTML = ''; el.hidden = true; $('#w-face')?.classList.remove('hidden'); $('#w-wrap')?.classList.remove('cast-on'); return; }
+  el.hidden = false; $('#w-face')?.classList.add('hidden'); $('#w-wrap')?.classList.add('cast-on'); // à plusieurs, la pile remplace le grand visage
   const sig = cast.join(',') + '|' + S.per?.active; if (el.dataset.sig === sig) return; el.dataset.sig = sig;
   el.innerHTML = cast.map((b, i) => `<button class="w-castb ${i === 0 ? 'focus' : ''}" data-cast="${esc(b)}" title="${esc(botName(b))}${i === 0 ? ' · a le focus : répond quand tu ne vises personne · clic : sa fiche' : ' · clic : lui donner le focus · glisser : changer l’ordre'}"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false"><span>${esc(botName(b))}</span></button>`).join('') + '<button class="w-castadd" id="w-castadd" title="Inviter ou faire sortir des bots (🎭 Salon)">＋</button>';
   el.querySelector('#w-castadd').onclick = (e) => openRoom(e.currentTarget);

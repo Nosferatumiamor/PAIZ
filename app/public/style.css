@@ -1352,3 +1352,6 @@ body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important
 .w-castadd { appearance: none; width: 30px; height: 30px; border-radius: 50%; border: 1px dashed var(--border); background: transparent; color: var(--muted); cursor: pointer; }
 .w-castadd:hover { color: var(--text); border-color: var(--accent); }
 .w-av { cursor: pointer; }
+/* à plusieurs bots : To-do, Mémoire, Outils remontent en haut de la colonne, la pile des bots juste dessous */
+body.v2 .cast-on #w-todo { top: 10px; } body.v2 .cast-on .w-memb { top: 46px; } body.v2 .cast-on .w-tbb { top: 82px; }
+.cast-on .w-cast { top: 128px; }

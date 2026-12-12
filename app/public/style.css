@@ -1219,3 +1219,25 @@ body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important
 .z-tpl button:hover { background: var(--panel-2, #18252d); }
 .z-tpl img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; }
 .z-tpl span { display: flex; flex-direction: column; gap: 2px; } .z-tpl small { color: var(--muted); font-size: 12px; }
+
+/* ---------- Colonne des fils du projet ouvert : groupes dépliables + Archives ---------- */
+.w-proj { display: flex; align-items: center; gap: 8px; padding: 4px 4px 8px; border-bottom: 1px solid var(--border-soft, var(--border)); }
+.w-projn { flex: 1; min-width: 0; font: 800 16px/1.2 var(--display, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: default; }
+.w-grp { display: flex; flex-direction: column; gap: 2px; }
+.w-grph { display: flex; align-items: center; position: relative; }
+.w-grpt { appearance: none; border: 0; background: transparent; color: var(--muted); font: 800 12px/1 var(--sans, sans-serif); letter-spacing: .06em; text-transform: uppercase; padding: 6px 4px; cursor: pointer; flex: 1; text-align: left; }
+.w-grpt:hover { color: var(--text); }
+.w-grph .w-gx { position: static; transform: none; }
+.w-grph:hover .w-gx { opacity: .8; }
+.w-gempty { padding: 2px 10px 6px; font-size: 12px; }
+.w-grp.arch { margin-top: auto; border-top: 1px dashed var(--border-soft, var(--border)); padding-top: 4px; }
+.w-grp.arch .w-sess { color: var(--muted); }
+.w-gnew { align-self: flex-start; font-size: 12px; }
+.w-smenu { font-size: 15px; line-height: 1; }
+.w-noproj { padding: 10px 6px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.w-tmenu { position: fixed; z-index: 80; min-width: 200px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 14px 30px rgba(0, 0, 0, .5); }
+.w-tmenu button { appearance: none; border: 0; background: transparent; color: var(--text); text-align: left; padding: 7px 10px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; }
+.w-tmenu button:hover { background: var(--panel-2, #18252d); } .w-tmenu button.on { color: var(--accent); }
+.w-tmenu button.on::before { content: "● "; }
+.w-tmh { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; padding: 4px 10px; }
+.w-tmenu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; width: 100%; }

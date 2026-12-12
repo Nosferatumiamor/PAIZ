@@ -1596,7 +1596,21 @@ export const PAIRS = [["rangé","parked"],
 ["Style","Style"],
 ["Longueur","Length"],
 ["Résultats","Results"],
-["Mode","Mode"]
+["Mode","Mode"],
+["Fils","Threads"],
+["Archives","Archives"],
+["＋ Fil","＋ Thread"],
+["＋ Groupe","＋ Group"],
+["🗄 Archiver","🗄 Archive"],
+["↩ Sortir des archives","↩ Unarchive"],
+["✕ Fermer (corbeille)","✕ Close (trash)"],
+["Nouveau fil dans ce projet","New thread in this project"],
+["Ranger, archiver, fermer","Move, archive, close"],
+["Range un fil ici avec ⋯","Move a thread here with ⋯"],
+["Aucun fil : « ＋ Fil » pour commencer.","No thread: “＋ Thread” to start."],
+["Les fils archivés (forks, historique) sont rangés ici, sans être supprimés.","Archived threads (forks, history) are kept here, not deleted."],
+["Renommer ou supprimer le groupe","Rename or delete the group"],
+["Vide","Empty"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

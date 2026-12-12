@@ -74,6 +74,7 @@ const S = {
   trash: [], trashOpen: false,
   test: { chat: [], sending: false, max: Number(localStorage.getItem('paiz.bot.max')) || 1200, temp: localStorage.getItem('paiz.bot.temp') != null ? Number(localStorage.getItem('paiz.bot.temp')) : 0.7, sig: '' },
   tabsBy: {}, tab: 'chat', headSig: '',
+  meta: new Map(), proj: '', // projet ouvert (dossier) et métadonnées des projets (nom, groupes, fils rangés)
   home: true, // on arrive sur l'écran d'accueil (NEST + projets récents), plus directement sur la discussion
 };
 // Corbeille des projets : un projet jeté disparaît de la liste (avec ses conversations) mais reste restaurable 7 jours.
@@ -157,7 +158,7 @@ function frame() {
   root.innerHTML = `<div class="w-home" id="w-home"></div><div class="work">
     <aside class="work-side">
       <button class="btn w-homebtn" id="w-homebtn" title="Retour à l'accueil : NEST et projets récents">⌂ Accueil</button>
-      <button class="btn primary big" id="w-new">＋ Nouveau projet</button>
+      <button class="btn primary big hidden" id="w-new">＋ Nouveau projet</button>
       <div id="w-newbox" class="w-newbox hidden"><input class="input" id="w-dir" placeholder="Dossier, ex. D:/005-GIT/mon-projet"><button class="btn" id="w-browse" title="Parcourir les dossiers">📁 Parcourir…</button><button class="btn primary" id="w-dirok">Créer</button></div>
       <button class="btn w-testbtn" id="w-testbtn" title="Discuter avec le modèle chargé, sans projet ni session">🧪 Test</button>
       <div id="w-list" class="w-list"></div>
@@ -362,30 +363,77 @@ function renameProject(dir, anchor) {
   const inp = document.createElement('input'); inp.className = 'input w-rename'; inp.value = projName(dir);
   anchor.style.display = 'none'; anchor.insertAdjacentElement('afterend', inp); inp.focus(); inp.select();
   let done = false;
-  const end = (ok) => { if (done) return; done = true; const v = inp.value.trim(); inp.remove(); anchor.style.display = ''; S.renaming = false; if (ok) { const a = loadAliases(); if (v && v !== base(dir)) a[normDir(dir)] = v; else delete a[normDir(dir)]; try { localStorage.setItem('paiz.projAlias', JSON.stringify(a)); } catch { /* ok */ } call('/api/work/projects/meta', 'POST', { dir, name: v && v !== base(dir) ? v : '' }).catch(() => {}); } renderList(); };
+  const end = (ok) => { if (done) return; done = true; const v = inp.value.trim(); inp.remove(); anchor.style.display = ''; S.renaming = false; if (ok) { const a = loadAliases(); if (v && v !== base(dir)) a[normDir(dir)] = v; else delete a[normDir(dir)]; try { localStorage.setItem('paiz.projAlias', JSON.stringify(a)); } catch { /* ok */ } patchMeta(dir, { name: v && v !== base(dir) ? v : '' }); return; } renderList(); };
   inp.onkeydown = (e) => { if (e.key === 'Enter') end(true); else if (e.key === 'Escape') end(false); e.stopPropagation(); };
   keepFocus(inp, end);
 }
 const loadAliases = () => { try { return JSON.parse(localStorage.getItem('paiz.projAlias') || '{}') || {}; } catch { return {}; } };
-const projName = (d) => loadAliases()[normDir(d)] || base(d);
+const projName = (d) => S.meta.get(normDir(d))?.name || loadAliases()[normDir(d)] || base(d);
 // double-clic sur un nom (session ou projet, liste ou en-tête) -> édition sur place
 root.addEventListener('dblclick', (e) => {
   const s = e.target.closest('.w-sess'); if (s) { e.preventDefault(); renameSession(s.dataset.id, s); return; }
   const f = e.target.closest('.w-folder > span'); if (f) { e.preventDefault(); renameProject(f.closest('.w-folder').title, f); return; }
   const h = e.target.closest('#w-head [data-tab="chat"] b'); if (h && S.cur) { e.preventDefault(); e.stopPropagation(); renameSession(S.cur, h); }
 });
+// ---- colonne de gauche : seulement les fils du projet ouvert, rangés en groupes dépliables, plus un groupe « Archives »
+// (les fils archivés restent intacts dans OpenCode : on les range, on ne les supprime pas). Les projets se choisissent sur l'accueil.
+const curDir = () => sessionDir() || S.proj || '';
+const metaOf = (d) => S.meta.get(normDir(d)) || {};
+function setMeta(list) { if (Array.isArray(list)) S.meta = new Map(list.map((p) => [normDir(p.dir), p])); }
+async function patchMeta(dir, patch) { try { const r = await call('/api/work/projects/meta', 'POST', { dir, ...patch }); setMeta(r.projects); } catch (e) { say(e.message, 'error'); } renderList(); }
+const gOpen = (() => { try { return JSON.parse(localStorage.getItem('paiz.gopen') || '{}') || {}; } catch { return {}; } })();
+const setGOpen = (k, v) => { gOpen[k] = v; try { localStorage.setItem('paiz.gopen', JSON.stringify(gOpen)); } catch { /* ok */ } };
 function renderList() {
   if (S.renaming) return;
-  const groups = new Map(); const label = new Map();
-  const add = (d) => { const k = normDir(d); if (!groups.has(k)) { groups.set(k, []); label.set(k, d); } return k; };
-  for (const d of S.projects) if (!inTrash(d)) add(d);
-  for (const s of S.sessions) { const d = s.location?.directory || '?'; if (!inTrash(d) && !sessTrashed(s.id)) groups.get(add(d)).push(s); }
-  $('#w-list').innerHTML = [...groups].map(([k, ss]) => { const d = label.get(k); return `<div class="w-group"><div class="w-folder" title="${esc(d)}"><span title="Double-clic pour renommer">📁 ${esc(projName(d))}</span><button class="btn small" data-newin="${esc(d)}" title="Nouvelle session ici">＋</button><button class="btn small ghost" data-rmproj="${esc(d)}" title="Fermer ce projet">✕</button></div>${ss.map((s) => `<div class="w-srow"><button class="w-sess ${s.id === S.cur ? 'active' : ''}" data-id="${esc(s.id)}" title="${esc(s.title || '')}">${esc(s.title || 'Sans titre')}</button><button class="w-sx" data-rmsess="${esc(s.id)}" title="Fermer cette conversation">✕</button></div>`).join('')}</div>`; }).join('') || '<div class="muted small" style="padding:8px">Aucun projet. « Nouveau projet » pour en ajouter un.</div>';
-  $('#w-list').querySelectorAll('[data-rmproj]').forEach((b) => { b.onclick = () => askRemove(b.dataset.rmproj); });
+  const el = $('#w-list'); if (!el) return;
+  const dir = curDir();
+  if (!dir) { el.innerHTML = '<div class="w-noproj muted small">Aucun projet ouvert. Choisis-en un sur l’<button class="btn small" data-gohome="1">⌂ Accueil</button></div>'; el.querySelector('[data-gohome]').onclick = () => setHome(true); renderTrash(); return; }
+  const m = metaOf(dir); const th = m.threads || {}; const groups = m.groups || [];
+  const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id)).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
+  const known = new Set(groups.map((g) => g.id));
+  const by = { _main: [], _arch: [] }; for (const g of groups) by[g.id] = [];
+  for (const x of ss) { const t = th[x.id] || {}; (t.archived ? by._arch : known.has(t.group) ? by[t.group] : by._main).push(x); }
+  const row = (x) => `<div class="w-srow"><button class="w-sess ${x.id === S.cur ? 'active' : ''}" data-id="${esc(x.id)}" title="${esc(x.title || '')} · double-clic pour renommer">${esc(x.title || 'Sans titre')}</button><button class="w-sx w-smenu" data-smenu="${esc(x.id)}" title="Ranger, archiver, fermer">⋯</button></div>`;
+  const grp = (id, name, list, opts = {}) => { const open = opts.open; return `<div class="w-grp ${opts.cls || ''}" data-grp="${id}"><div class="w-grph"><button class="w-grpt" data-gtog="${id}">${open ? '▾' : '▸'} ${esc(name)} <span class="muted">${list.length}</span></button>${opts.edit ? `<button class="w-sx w-gx" data-gedit="${id}" title="Renommer ou supprimer le groupe">✎</button>` : ''}</div>${open ? list.map(row).join('') || `<div class="w-gempty muted small">${opts.empty || 'Vide'}</div>` : ''}</div>`; };
+  el.innerHTML = `<div class="w-proj"><span class="w-projn" title="${esc(dir)} · double-clic pour renommer">${esc(projName(dir))}</span><button class="btn small" data-newin="${esc(dir)}" title="Nouveau fil dans ce projet">＋ Fil</button></div>`
+    + grp('_main', 'Fils', by._main, { open: gOpen[`${normDir(dir)}|_main`] !== false, empty: 'Aucun fil : « ＋ Fil » pour commencer.' })
+    + groups.map((g) => grp(g.id, g.name, by[g.id], { open: g.open !== false, edit: true, empty: 'Range un fil ici avec ⋯' })).join('')
+    + `<button class="btn small ghost w-gnew" data-gnew="1">＋ Groupe</button>`
+    + grp('_arch', 'Archives', by._arch, { open: gOpen[`${normDir(dir)}|_arch`] === true, cls: 'arch', empty: 'Les fils archivés (forks, historique) sont rangés ici, sans être supprimés.' });
   renderTrash();
-  $('#w-list').querySelectorAll('.w-sess').forEach((b) => { b.onclick = () => { if (S.cur === b.dataset.id && S.tab === 'chat') return; openSession(b.dataset.id); }; });
-  $('#w-list').querySelectorAll('[data-rmsess]').forEach((b) => { b.onclick = () => askRemoveSession(b.dataset.rmsess); });
-  $('#w-list').querySelectorAll('[data-newin]').forEach((b) => { b.onclick = () => { S.cur = null; S.folder = b.dataset.newin; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = ''; S.busy = false; renderAll(); $('#w-text').focus(); }; });
+  el.querySelectorAll('.w-sess').forEach((b) => { b.onclick = () => { if (S.cur === b.dataset.id && S.tab === 'chat') return; openSession(b.dataset.id); }; });
+  el.querySelectorAll('[data-newin]').forEach((b) => { b.onclick = () => { S.cur = null; S.folder = b.dataset.newin; S.proj = b.dataset.newin; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = ''; S.busy = false; renderAll(); $('#w-text').focus(); }; });
+  el.querySelectorAll('[data-gtog]').forEach((b) => { b.onclick = () => {
+    const id = b.dataset.gtog;
+    if (id === '_main' || id === '_arch') { const k = `${normDir(dir)}|${id}`; setGOpen(k, id === '_arch' ? !gOpen[k] : gOpen[k] === false); renderList(); }
+    else patchMeta(dir, { groups: groups.map((g) => (g.id === id ? { ...g, open: g.open === false } : g)) });
+  }; });
+  el.querySelector('[data-gnew]').onclick = () => { const n = prompt('Nom du nouveau groupe :', 'Nouveau groupe'); if (n && n.trim()) patchMeta(dir, { groups: [...groups, { id: `g${Date.now().toString(36)}`, name: n.trim(), open: true }] }); };
+  el.querySelectorAll('[data-gedit]').forEach((b) => { b.onclick = () => {
+    const g = groups.find((x) => x.id === b.dataset.gedit); if (!g) return;
+    const n = prompt(`Renommer « ${g.name} » (vide = supprimer le groupe ; ses fils reviennent dans « Fils ») :`, g.name); if (n === null) return;
+    if (n.trim()) patchMeta(dir, { groups: groups.map((x) => (x.id === g.id ? { ...x, name: n.trim() } : x)) });
+    else patchMeta(dir, { groups: groups.filter((x) => x.id !== g.id) });
+  }; });
+  el.querySelectorAll('[data-smenu]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); threadMenu(b, dir, b.dataset.smenu, groups, th[b.dataset.smenu] || {}); }; });
+  el.querySelector('.w-projn').ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); renameProject(dir, e.currentTarget); };
+}
+// menu « ⋯ » d'un fil : le ranger dans un groupe, l'archiver (ou le sortir des archives), le fermer (corbeille)
+function threadMenu(btn, dir, sid, groups, t) {
+  document.querySelector('.w-tmenu')?.remove();
+  const m = document.createElement('div'); m.className = 'w-tmenu'; const r = btn.getBoundingClientRect();
+  m.style.left = `${Math.min(r.left, innerWidth - 240)}px`; m.style.top = `${r.bottom + 4}px`;
+  const opt = (act, label, on) => `<button data-act="${act}" ${on ? 'class="on"' : ''}>${label}</button>`;
+  m.innerHTML = `<div class="w-tmh">Ranger dans</div>${opt('g:', 'Fils', !t.group && !t.archived)}${groups.map((g) => opt(`g:${g.id}`, esc(g.name), t.group === g.id && !t.archived)).join('')}<hr>${t.archived ? opt('unarch', '↩ Sortir des archives') : opt('arch', '🗄 Archiver')}${opt('close', '✕ Fermer (corbeille)')}`;
+  document.body.appendChild(m);
+  m.querySelectorAll('[data-act]').forEach((b) => { b.onclick = () => {
+    const a = b.dataset.act; m.remove();
+    if (a.startsWith('g:')) patchMeta(dir, { thread: { sid, group: a.slice(2), archived: false } });
+    else if (a === 'arch') patchMeta(dir, { thread: { sid, archived: true } });
+    else if (a === 'unarch') patchMeta(dir, { thread: { sid, archived: false } });
+    else if (a === 'close') askRemoveSession(sid);
+  }; });
+  setTimeout(() => document.addEventListener('mousedown', function off(ev) { if (!ev.target.closest('.w-tmenu')) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
 }
 
 function para(text) {
@@ -894,7 +942,7 @@ async function openArchive() {
 const fs_exists = (ex, r) => { const p = ex.get(normDir(r.dir)); return p ? p.exists !== false : true; };
 async function loadServerProjects() {
   try {
-    const srv = await call('/api/work/projects');
+    const srv = await call('/api/work/projects'); setMeta(srv.projects);
     const have = new Set(S.projects.map(normDir));
     for (const p of srv.projects) if (!have.has(normDir(p.dir))) { S.projects.push(p.dir); have.add(normDir(p.dir)); }
     const th = new Set(S.trash.map((t) => `${t.sid || ''}|${normDir(t.dir)}`));
@@ -917,7 +965,7 @@ async function refreshSessions() {
   if (!S.purged) { S.purged = true; purgeTrash().catch(() => {}); }
 }
 async function openSession(id) {
-  S.cur = id; S.folder = ''; S.stick = true; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = '';
+  S.cur = id; S.folder = ''; S.proj = S.sessions.find((x) => x.id === id)?.location?.directory || S.proj; S.stick = true; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = '';
   renderAll();
   try {
     const act = await call('/oc/session/active'); S.busy = !!(act.data && act.data[id]); if (S.busy) S.execStart = Date.now();
@@ -929,7 +977,7 @@ async function startProject(dir) {
   if (!dir) return;
   try { localStorage.setItem('paiz.workdir', dir); } catch { /* ignore */ }
   if (!S.projects.some((x) => normDir(x) === normDir(dir))) { S.projects.unshift(dir); saveProjects(S.projects); }
-  S.cur = null; S.folder = dir; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = ''; S.busy = false;
+  S.cur = null; S.folder = dir; S.proj = dir; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = ''; S.busy = false;
   $('#w-newbox').classList.add('hidden');
   renderAll(); $('#w-text').focus();
 }

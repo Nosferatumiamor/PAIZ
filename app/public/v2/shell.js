@@ -34,7 +34,7 @@ function paintShell() {
   $('#v2-shell').innerHTML = `
   <header class="v2-head">
     <div class="v2-logo"><img src="/v2/logo.webp" alt=""><span>PA<b>IZ</b></span></div>
-    <nav class="v2-tabs" aria-label="Onglets"><button class="v2-tab" data-nav="home">Accueil</button><button class="v2-tab" data-nav="proj">Projet</button>${['models', 'tools', 'care', 'settings'].map((g) => `<button class="v2-tab" data-g="${g}">${GROUPS[g].label}</button>`).join('')}<button class="v2-tab v2-langtab" id="v2-lang" title="Language / Langue">${getLang() === 'en' ? 'FR' : 'EN'}</button></nav>
+    <nav class="v2-tabs" aria-label="Onglets"><button class="v2-tab" data-nav="home">Accueil</button><button class="v2-tab" data-nav="proj">Salon</button>${['models', 'tools', 'care', 'settings'].map((g) => `<button class="v2-tab" data-g="${g}">${GROUPS[g].label}</button>`).join('')}<button class="v2-tab v2-langtab" id="v2-lang" title="Language / Langue">${getLang() === 'en' ? 'FR' : 'EN'}</button></nav>
     <button class="v2-mon" id="v2-mon" aria-label="Charge de la machine" title="Charge de la machine"><i data-m="cpu"><b></b></i><i data-m="ram"><b></b></i><i data-m="gpu"><b></b></i><i data-m="vram"><b></b></i></button>
     <div class="v2-pillwrap"><button class="v2-pill" id="v2-pill" aria-haspopup="dialog" aria-label="Moteur : réglages rapides"><span class="v2-dot off"></span><span id="v2-pilltxt">Moteur…</span></button><div class="v2-pop" id="v2-pop" hidden></div></div>
   </header>

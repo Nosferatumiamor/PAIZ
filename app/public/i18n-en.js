@@ -1690,7 +1690,24 @@ export const PAIRS = [["rangé","parked"],
 ["Supprimer ce fil","Delete this thread"],
 ["Ranger dans un groupe","File in a group"],
 ["Envoyer à l’archive (rien n’est supprimé)","Send to the archive (nothing is deleted)"],
-["Sortir des archives","Take out of the archive"]
+["Sortir des archives","Take out of the archive"],
+["Salons","Rooms"],
+["Salon","Room"],
+["Nouveau salon","New room"],
+["Glisse un bot ici","Drop a bot here"],
+["Chercher un salon…","Search a room…"],
+["Qui ouvre le salon ?","Who opens the room?"],
+["📁 Lier à un dossier…","📁 Link to a folder…"],
+["✎ Renommer","✎ Rename"],
+["⤓ Archiver le salon","⤓ Archive the room"],
+["✕ Supprimer le salon…","✕ Delete the room…"],
+["♨ Pré-chauffer ce salon","♨ Preheat this room"],
+["♨ Couper la pré-chauffe","♨ Stop preheating"],
+["⚙ Sa fiche","⚙ Its card"],
+["10 salons récents","10 recent rooms"],
+["Tous les salons","All rooms"],
+["Nom du nouveau salon :","Name of the new room:"],
+["Aucun salon ouvert. Choisis-en un sur l’","No room open. Pick one on the"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

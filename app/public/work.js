@@ -164,7 +164,6 @@ function frame() {
       <button class="w-sidefold" id="w-sidefold" title="Rabattre la colonne">«</button>
       <button class="btn primary big hidden" id="w-new">＋ Nouveau projet</button>
       <div id="w-newbox" class="w-newbox hidden"><input class="input" id="w-dir" placeholder="Dossier, ex. D:/005-GIT/mon-projet"><button class="btn" id="w-browse" title="Parcourir les dossiers">📁 Parcourir…</button><button class="btn primary" id="w-dirok">Créer</button></div>
-      <button class="btn w-testbtn" id="w-testbtn" title="Discuter avec le modèle chargé, sans projet ni session">🧪 Test</button>
       <div id="w-list" class="w-list"></div>
       <div id="w-trash" class="w-trash"></div>
       <button class="btn ghost w-archbtn" id="w-archbtn" title="Tous les projets et conversations, où ils sont">🗄 Archive</button>
@@ -193,7 +192,6 @@ function frame() {
   </div>`;
   $('#w-new').onclick = () => { $('#w-newbox').classList.toggle('hidden'); $('#w-dir').value ||= localStorage.getItem('paiz.workdir') || ''; $('#w-dir').focus(); };
   $('#w-dirok').onclick = () => startProject($('#w-dir').value.trim());
-  $('#w-testbtn').onclick = openTest;
   const fold = (on) => { root.querySelector('.work').classList.toggle('side-off', on); $('#w-sidefold').textContent = on ? '»' : '«'; $('#w-sidefold').title = on ? 'Déplier la colonne' : 'Rabattre la colonne'; localStorage.setItem('paiz.sidefold', on ? '1' : ''); };
   $('#w-sidefold').onclick = () => fold(!root.querySelector('.work').classList.contains('side-off'));
   fold(localStorage.getItem('paiz.sidefold') === '1');
@@ -403,15 +401,15 @@ function renderList() {
   if (S.renaming) return;
   const el = $('#w-list'); if (!el) return;
   const dir = curDir();
-  if (!dir) { el.innerHTML = '<div class="w-noproj muted small">Aucun projet ouvert. Choisis-en un sur l’<button class="btn small" data-gohome="1">⌂ Accueil</button></div>'; el.querySelector('[data-gohome]').onclick = () => setHome(true); renderTrash(); return; }
+  if (!dir) { el.innerHTML = '<div class="w-noproj muted small">Aucun salon ouvert. Choisis-en un sur l’<button class="btn small" data-gohome="1">⌂ Accueil</button></div>'; el.querySelector('[data-gohome]').onclick = () => setHome(true); renderTrash(); return; }
   const m = metaOf(dir); const th = m.threads || {}; const groups = m.groups || [];
   const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id)).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
   const known = new Set(groups.map((g) => g.id));
   const by = { _main: [], _arch: [] }; for (const g of groups) by[g.id] = [];
   for (const x of ss) { const t = th[x.id] || {}; (t.archived ? by._arch : known.has(t.group) ? by[t.group] : by._main).push(x); }
-  const row = (x) => `<div class="w-srow"><button class="w-sess ${x.id === S.cur ? 'active' : ''}" data-id="${esc(x.id)}" title="${esc(x.title || '')} · double-clic pour renommer">${esc(x.title || 'Sans titre')}</button><span class="w-sacts">${(th[x.id] || {}).archived ? `<button class="w-sx" data-unarch="${esc(x.id)}" title="Sortir des archives">↩</button>` : `<button class="w-sx" data-arch="${esc(x.id)}" title="Envoyer à l’archive (rien n’est supprimé)">⤓</button>`}<button class="w-sx" data-erase="${esc(x.id)}" title="Supprimer ce fil">✕</button><button class="w-sx w-smenu" data-smenu="${esc(x.id)}" title="Ranger dans un groupe">⋯</button></span></div>`;
+  const row = (x) => `<div class="w-srow"><button class="w-sess ${x.id === S.cur ? 'active' : ''}" data-id="${esc(x.id)}" title="${esc(x.title || '')} · double-clic pour renommer">${esc(x.title || 'Sans titre')}</button><span class="w-sacts">${(th[x.id] || {}).archived ? `<button class="w-sx" data-unarch="${esc(x.id)}" title="Sortir des archives">↩</button>` : `<button class="w-sx" data-arch="${esc(x.id)}" title="Envoyer à l’archive (rien n’est supprimé)">⤓</button>`}${S.testDir && normDir(dir) === normDir(S.testDir) ? `<button class="w-sx" data-tosalon="${esc(x.id)}" title="En faire un vrai salon, avec le ou les bots de cette discussion">➜</button>` : ''}<button class="w-sx" data-erase="${esc(x.id)}" title="Supprimer ce fil">✕</button><button class="w-sx w-smenu" data-smenu="${esc(x.id)}" title="Ranger dans un groupe">⋯</button></span></div>`;
   const grp = (id, name, list, opts = {}) => { const open = opts.open; return `<div class="w-grp ${opts.cls || ''}" data-grp="${id}"><div class="w-grph"><button class="w-grpt" data-gtog="${id}">${open ? '▾' : '▸'} ${esc(name)} <span class="muted">${list.length}</span></button>${opts.edit ? `<button class="w-sx w-gx" data-gedit="${id}" title="Renommer ou supprimer le groupe">✎</button>` : ''}</div>${open ? list.map(row).join('') || `<div class="w-gempty muted small">${opts.empty || 'Vide'}</div>` : ''}</div>`; };
-  el.innerHTML = `<div class="w-proj"><span class="w-projn" title="${esc(dir)} · double-clic pour renommer">${esc(projName(dir))}</span><button class="btn small" data-newin="${esc(dir)}" title="Nouveau fil dans ce projet">＋ Fil</button></div>`
+  el.innerHTML = `<div class="w-proj"><span class="w-projn" title="${esc(dir)} · double-clic pour renommer">${esc(projName(dir))}</span><button class="btn small" data-newin="${esc(dir)}" title="Nouveau fil dans ce salon">＋ Fil</button></div>`
     + grp('_main', 'Fils', by._main, { open: gOpen[`${normDir(dir)}|_main`] !== false, empty: 'Aucun fil : « ＋ Fil » pour commencer.' })
     + groups.map((g) => grp(g.id, g.name, by[g.id], { open: g.open !== false, edit: true, empty: 'Range un fil ici avec ⋯' })).join('')
     + `<button class="btn small ghost w-gnew" data-gnew="1">＋ Groupe</button>`
@@ -434,6 +432,7 @@ function renderList() {
   const titleOf = (id) => S.sessions.find((x) => x.id === id)?.title || 'Sans titre';
   el.querySelectorAll('[data-arch]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); if (confirm(`Envoyer « ${titleOf(b.dataset.arch)} » à l’archive ?\n\nRien n’est supprimé : il reste dans « Archives », en bas de la liste.`)) patchMeta(dir, { thread: { sid: b.dataset.arch, archived: true } }); }; });
   el.querySelectorAll('[data-unarch]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); patchMeta(dir, { thread: { sid: b.dataset.unarch, archived: false } }); }; });
+  el.querySelectorAll('[data-tosalon]').forEach((b) => { b.onclick = async (e) => { e.stopPropagation(); await testToSalon(b.dataset.tosalon); }; });
   el.querySelectorAll('[data-erase]').forEach((b) => { b.onclick = async (e) => {
     e.stopPropagation(); const id = b.dataset.erase;
     if (!confirm(`Supprimer « ${titleOf(id)} » ?\n\nLa conversation est effacée pour de bon. (Pour la garder sans la voir, utilise ⤓ Archive.)`)) return;
@@ -1269,6 +1268,7 @@ async function sendNow(text, files, fromComposer) {
       const others = [...new Set([...botsInThread(S.msgs), ...(metaOf(dir).threads?.[id]?.bots || [])])].filter((b) => b !== me);
       try { const r = await call('/api/room/prep', 'POST', { bot: me, dir, sid: id, title: S.sessions.find((x) => x.id === id)?.title || '', others, room: roomOf(dir, id) }); text += r.note || ''; } catch { /* sans note : la réponse part quand même */ }
     }
+    if (S.carry) { text += S.carry.note; S.carry = null; } // premier message d'un salon né d'une discussion de test : le fil d'avant, en note cachée
     S.msgs.push({ id: `tmp-${Date.now()}`, role: 'user', parts: [{ k: 'text', text }], done: true, nfiles: files.length });
     renderChat(true);
     if (fromComposer) { ta.value = ''; S.files = []; renderThumbs(); }
@@ -1318,7 +1318,7 @@ window.paizHome = () => setHome(true); // appelé par le logo PAIZ du bandeau (v
 function openProject(dir) {
   const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id)).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
   if (inTrash(dir)) { S.trash = S.trash.filter((t) => t.sid || normDir(t.dir) !== normDir(dir)); saveTrash(); }
-  call('/api/work/projects/meta', 'POST', { dir, touch: true }).catch(() => {});
+  call('/api/work/projects/meta', 'POST', { dir, touch: true, ...(metaOf(dir).archived ? { archived: false } : {}) }).catch(() => {}); // rouvrir un salon archivé le ressort
   setHome(false);
   if (ss[0]) openSession(ss[0].id); else startProject(dir);
 }
@@ -1326,11 +1326,43 @@ async function newProject() {
   try { const d = await call('/api/pick-folder', 'POST', { start: localStorage.getItem('paiz.workdir') || '' }); if (d.path) { call('/api/work/projects/meta', 'POST', { dir: d.path, touch: true }).catch(() => {}); setHome(false); startProject(d.path); } }
   catch (e) { say(e.message, 'error'); }
 }
+// une discussion du salon Test devient un vrai salon : ses bots y sont invités, le fil d'avant suit en note cachée, l'original part aux archives du Test
+async function testToSalon(sid) {
+  if (S.cur !== sid) await openSession(sid);
+  const bots = botsInThread(S.msgs); if (!bots.length) bots.push(S.per?.active || 'assistant');
+  const title = S.sessions.find((x) => x.id === sid)?.title || 'Nouveau salon';
+  const lines = S.msgs.filter((m) => !isTurn(m.parts?.map((p) => p.text).join(''))).slice(-14).map((m) => {
+    const who = m.role === 'user' ? 'Moi' : botName(botOfMsg(m.id) || bots[0]);
+    return `${who} : ${stripNote(m.parts.filter((p) => p.k === 'text').map((p) => p.text).join('')).replace(/\s+/g, ' ').slice(0, 600)}`;
+  });
+  const nm = prompt('Nom du nouveau salon :', title.slice(0, 48)); if (nm === null) return;
+  const r = await newSalon(bots, nm, { note: `\n\n⟦Ce salon continue une discussion commencée ailleurs. Ce qui s'est dit :\n${lines.join('\n')}⟧` });
+  if (r && S.testDir) patchMeta(S.testDir, { thread: { sid, archived: true } });
+}
+// supprimer un salon : ses conversations sont effacées (le dossier sur le disque n'est jamais touché)
+async function eraseSalon(dir) {
+  const n = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir)).length;
+  if (!confirm(`Supprimer le salon « ${projName(dir)} » ?\n\n${n} conversation(s) seront effacées pour de bon. Le dossier sur le disque n'est pas touché.\nPour le garder sans le voir : ⚙ → Archiver.`)) return;
+  dropProject(dir); await eraseSessions(dir); await refreshSessions(); say(`Salon « ${projName(dir)} » supprimé.`);
+}
+// nouveau salon depuis un ou plusieurs bots : PAIZ crée son dossier, le premier bot répond
+async function newSalon(bots, name, carry) {
+  const first = botList().find((b) => b.id === bots[0]);
+  const n = name ?? prompt('Nom du nouveau salon :', first ? `Salon de ${first.name}` : 'Nouveau salon'); if (n === null) return null;
+  try {
+    const r = await call('/api/salons/new', 'POST', { name: n.trim() || 'Nouveau salon', bots });
+    S.projects.unshift(r.dir); saveProjects(S.projects); try { setMeta((await call('/api/work/projects')).projects); } catch { /* liste pas prête */ }
+    await useBot(bots[0]); setHome(false); startProject(r.dir);
+    if (carry) { S.carry = carry; $('#w-text').value = carry.prompt || ''; }
+    say(`Salon « ${r.name} » ouvert avec ${bots.map(botName).join(', ')}.`);
+    return r;
+  } catch (e) { say(e.message, 'error'); return null; }
+}
 // « parler avec » un SALT : son caractère devient celui de la discussion, puis on ouvre le projet le plus récent (ou le mode Test)
 async function talkTo(id, dir) {
   try { S.per = await call('/api/work/persona', 'POST', { active: id }); await call('/api/salt', 'POST', { id, patch: { awake: true } }); } catch (e) { say(e.message, 'error'); return; }
   S.headSig = ''; renderHead(); paintFace();
-  if (dir) openProject(dir); else { setHome(false); openTest(); }
+  if (dir) openProject(dir); else if (S.testDir) openProject(S.testDir); else setHome(false);
 }
 const CARD = initSaltCard({
   call, say, esc, FACES, faceOf: (id) => faceOf(id), setFace, VOICES, voiceKeyFor, setVoiceFor, blip,
@@ -1338,7 +1370,7 @@ const CARD = initSaltCard({
 });
 const HOME = initHome({
   el: null, call, say, esc, getS: () => S, faceOf: (id) => faceOf(id), aliasOf: (d) => loadAliases()[normDir(d)],
-  inTrash, sessTrashed, openProject, newProject, talkTo, openPersona: (id) => openPersona(id), startService,
+  inTrash, sessTrashed, openProject, newProject, talkTo, newSalon, eraseSalon, openPersona: (id) => openPersona(id), startService,
   langLabel: () => (getLang() === 'en' ? 'FR' : 'EN'), toggleLang: () => setLang(getLang() === 'en' ? 'fr' : 'en'),
   onPreheat: () => { S.headSig = ''; renderHead(); },
   hasProject: () => !!(S.cur || S.folder), toProject: () => setHome(false),
@@ -1348,7 +1380,8 @@ const HOME = initHome({
 let started = false; let timer = null; let opening = false;
 async function open() {
   if (opening) return; opening = true;
-  if (!started) { call('/api/room/marks').then((m) => { syncMarks(m, (d) => call('/api/room/marks', 'POST', d).catch(() => {})); S.multi = botsInThread(S.msgs).length > 1; S.rendered = []; renderChat(true); renderCast(); }).catch(() => {});
+  if (!started) { call('/api/salons/test').then((t) => { S.testDir = t.dir; if (!S.projects.some((x) => normDir(x) === normDir(t.dir))) { S.projects.push(t.dir); saveProjects(S.projects); } HOME.refresh?.(); }).catch(() => {});
+    call('/api/room/marks').then((m) => { syncMarks(m, (d) => call('/api/room/marks', 'POST', d).catch(() => {})); S.multi = botsInThread(S.msgs).length > 1; S.rendered = []; renderChat(true); renderCast(); }).catch(() => {});
     started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; window.paizV2?.markNav?.(); renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
   try {
     await poll();

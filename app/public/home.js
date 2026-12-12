@@ -27,7 +27,9 @@ export function initHome(ctx) {
     const S = getS(); const rows = new Map();
     const row = (d) => { const k = norm(d); if (!rows.has(k)) { const m = H.meta.get(k) || {}; rows.set(k, { dir: d, ss: [], at: Date.parse(m.lastAt || m.addedAt || 0) || 0, bots: new Set() }); } return rows.get(k); };
     for (const d of S.projects) if (!ctx.inTrash(d)) row(d);
+    for (const m of H.meta.values()) if (m.bots?.length && m.exists !== false && !ctx.inTrash(m.dir)) row(m.dir); // salons créés depuis un bot, même sans fil encore
     for (const x of S.sessions) { const d = x.location?.directory; if (!d || ctx.inTrash(d) || ctx.sessTrashed(x.id)) continue; const r = row(d); r.ss.push(x); r.at = Math.max(r.at, x.time?.updated || 0); }
+    for (const [k, r] of [...rows]) if (H.meta.get(k)?.archived) rows.delete(k); // salons archivés : seulement dans l'Archive
     for (const r of rows.values()) {
       const m = H.meta.get(norm(r.dir)) || {}; const th = m.threads || {};
       for (const b of m.bots || []) r.bots.add(b); // bots posés sur le projet (glisser-déposer)
@@ -82,13 +84,13 @@ export function initHome(ctx) {
 
   // ------------------------------------------------------------ projets
   function projCard(r) {
-    const S = getS(); const bots = [...r.bots].slice(0, 8); const sel = norm(r.dir) === norm(H.sel); const hot = norm(r.dir) === norm(preDir());
+    const S = getS(); const bots = [...r.bots].slice(0, 8); const sel = false; /* la surbrillance verte vient du survol */ const hot = norm(r.dir) === norm(preDir());
     const n = S.st?.oc?.running ? ` · ${r.live} fil${r.live > 1 ? 's' : ''}` : '';
     return `<div class="z-proj ${sel ? 'sel' : ''} ${hot ? 'hot' : ''}" data-pick="${esc(r.dir)}" title="${esc(r.dir)}" tabindex="0">
       ${hot ? '<span class="z-hot" title="Projet en pré-chauffe">♨</span>' : ''}
       <div class="z-ptitle">${esc(nameOf(r.dir))}</div>
       <div class="z-pmeta">${esc(when(r.at))}${n}</div>
-      <div class="z-pfoot"><div class="z-pbots">${bots.map((b) => `<img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false" data-pbot="${esc(b)}" data-from="${esc(r.dir)}" title="${esc(H.salts?.bots.find((x) => x.id === b)?.name || b)} : glisser hors du projet pour l'enlever, sur un autre pour l'y déplacer">`).join('')}</div><button class="btn small primary z-open" data-open="${esc(r.dir)}">Ouvrir</button></div>
+      <div class="z-pfoot"><div class="z-pbots">${bots.map((b) => `<img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false" data-pbot="${esc(b)}" data-from="${esc(r.dir)}" title="${esc(H.salts?.bots.find((x) => x.id === b)?.name || b)} : glisser hors du projet pour l'enlever, sur un autre pour l'y déplacer">`).join('')}</div><button class="z-sopt" data-sopt="${esc(r.dir)}" title="Options du salon : pré-chauffe, renommer, archiver, supprimer">⚙</button></div>
     </div>`;
   }
   function dropHtml(list) {
@@ -96,30 +98,31 @@ export function initHome(ctx) {
     if (H.all) rows = list.slice().sort((a, b) => b.at - a.at);
     else if (q) rows = list.filter((r) => nameOf(r.dir).toLowerCase().includes(q) || r.dir.toLowerCase().includes(q));
     else rows = list.slice(0, 10);
-    const foot = H.all ? '' : `<button class="h-dall" data-all="1">Tous les projets (${list.length}), du plus récent au plus ancien</button>`;
-    const head = H.all ? '<div class="h-dh">Tous les projets</div>' : q ? '' : '<div class="h-dh">10 projets récents</div>';
+    const foot = H.all ? '' : `<button class="h-dall" data-all="1">Tous les salons (${list.length}), du plus récent au plus ancien</button>`;
+    const head = H.all ? '<div class="h-dh">Tous les salons</div>' : q ? '' : '<div class="h-dh">10 salons récents</div>';
     return head + (rows.map((r) => `<button class="h-ditem" data-open="${esc(r.dir)}"><b>${esc(nameOf(r.dir))}</b><span>${esc(when(r.at))}</span><small>${esc(r.dir)}</small></button>`).join('') || '<div class="h-dnone">Aucun projet ne porte ce nom.</div>') + foot;
   }
 
   function render(force) {
     const S = getS(); if (!el || H.drag) return; // pas de redessin pendant un glisser-déposer
     const list = projects(); const bots = H.salts?.bots || [];
-    if (!H.sel || !list.some((r) => norm(r.dir) === norm(H.sel))) H.sel = (preDir() && list.find((r) => norm(r.dir) === norm(preDir()))?.dir) || list[0]?.dir || '';
+    // (plus de sélection de salon : voir H.sel plus bas)
     const sig = JSON.stringify([bots, list.map((r) => [r.dir, r.at, r.live, [...r.bots]]), H.tasks.map((t) => [t.id, t.status, t.outTok]), S.st?.relay?.active?.phase || '', !!S.st?.oc?.running, H.q, H.drop, H.all, H.sel, preDir(), H.dm]);
     if (!force && sig === H.sig) return; H.sig = sig;
     const keepFocus = document.activeElement?.id === 'h-q'; const pos = keepFocus ? document.activeElement.selectionStart : 0;
+    H.sel = preDir(); // plus de sélection : l'encart pré-chauffe ne montre que le salon réellement pré-chauffé (on la règle dans ⚙ du salon)
     const selName = H.sel ? nameOf(H.sel) : ''; const on = !!H.sel && norm(H.sel) === norm(preDir());
     el.innerHTML = `<div class="z-home${H.shown ? '' : ' first'}">
       <header class="z-hero"><img class="z-logo" src="/v2/logo.webp" alt=""><h1 class="z-title">PA<b>IZ</b></h1>
-        <nav class="z-nav"><button class="on" title="Accueil : bots et projets" aria-current="page">Accueil</button><button data-proj="1" title="Revenir à la dernière discussion ouverte">Projet</button><button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
+        <nav class="z-nav"><button class="on" title="Accueil : bots et salons" aria-current="page">Accueil</button><button data-proj="1" title="Revenir à la dernière discussion ouverte">Salon</button><button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
       <section class="z-nest" aria-label="NEST">
         <div class="z-row">${bots.map(pebble).join('')}<div class="z-peb z-new"><button class="z-face" id="h-newsalt" title="Nouveau SALT : un caractère, une mission"><span>＋</span></button><div class="z-pname">Nouveau SALT</div></div></div>
       </section>
       <section class="z-projs">
-        <div class="z-phead"><h2>Projets</h2><span class="v2-grow"></span>
-          <div class="h-search"><input class="input" id="h-q" placeholder="Chercher un projet…" autocomplete="off" value="${esc(H.q)}">${H.drop ? `<div class="h-drop">${dropHtml(list)}</div>` : ''}</div></div>
+        <div class="z-phead"><h2>Salons</h2><span class="v2-grow"></span>
+          <div class="h-search"><input class="input" id="h-q" placeholder="Chercher un salon…" autocomplete="off" value="${esc(H.q)}">${H.drop ? `<div class="h-drop">${dropHtml(list)}</div>` : ''}</div></div>
         ${S.st && !S.st.oc?.running ? '<div class="h-svc">Le service de discussion est arrêté : le nombre de fils s\'affichera une fois démarré. <button class="btn small" id="h-start">▶ Démarrer</button></div>' : ''}
-        <div class="z-pgrid"><button class="z-proj z-pnew" id="h-newproj"><span class="z-plus">＋</span><div class="z-ptitle">Nouveau projet</div><div class="z-pmeta">Choisir un dossier</div></button>${list.slice(0, 11).map(projCard).join('')}</div>
+        <div class="z-pgrid"><button class="z-proj z-pnew" id="h-newproj" data-pick="__new__" title="Glisse un bot ici, ou clique pour choisir qui invite"><span class="z-plus">＋</span><div class="z-ptitle">Nouveau salon</div><div class="z-pmeta">Glisse un bot ici</div></button>${list.slice(0, 11).map(projCard).join('')}</div>
       </section>
       <div class="z-corner">
       ${H.dm?.users?.length ? `<div class="z-preheat z-daemon"><span class="z-prel"><b>⌨ Démon clavier</b><small>${H.dm.running ? `touche d’appel <button class="z-leader" id="h-leader" title="Changer la touche d'appel">${esc(H.dm.leader)}</button> puis la place${H.dm.error ? ` · <span class="z-warn" title="${esc(H.dm.error)}">⚠</span>` : ''}` : (H.dm.error ? `<span class="z-warn">${esc(H.dm.error)}</span>` : 'démarrage…')}</small></span><span class="z-chips">${H.dm.users.map((u) => `<button class="z-chip" data-unlink="daemon:${esc(u.id)}" title="Débrancher ${esc(u.name)} du démon (le démon s’éteint si plus personne ne s’en sert)"><img src="/v2/faces/${esc(faceOf(u.id))}-normal.webp" alt="">${u.slot ? `<i>${esc(u.slot)}</i>` : ''}<b>✕</b></button>`).join('')}</span></div>` : ''}
@@ -133,7 +136,7 @@ export function initHome(ctx) {
     qi.onfocus = () => { if (!H.drop) { H.drop = true; render(true); } };
     qi.oninput = () => { H.q = qi.value; H.all = false; H.drop = true; render(true); };
     qi.onkeydown = (e) => { if (e.key === 'Escape') { H.drop = false; H.q = ''; H.all = false; qi.blur(); render(true); } else if (e.key === 'Enter') { el.querySelector('.h-drop [data-open]')?.click(); } };
-    el.querySelector('#h-newproj').onclick = newProject;
+    el.querySelector('#h-newproj').onclick = (e) => { e.stopPropagation(); newSalonMenu(e.currentTarget); };
     el.querySelector('#h-newsalt').onclick = async (e) => { // « Nouveau SALT » : vierge ou d'après un modèle
       e.stopPropagation(); document.querySelector('.z-tpl')?.remove();
       const r = e.currentTarget.getBoundingClientRect(); const ts = await ctx.saltTemplates().catch(() => []); // la position avant l'attente : currentTarget s'efface ensuite
@@ -162,10 +165,9 @@ export function initHome(ctx) {
     el.querySelector('[data-lang]').onclick = () => ctx.toggleLang?.();
     el.querySelectorAll('[data-all]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => { H.all = true; render(true); el.querySelector('#h-q')?.focus(); }; });
     el.querySelectorAll('[data-open]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); H.drop = false; H.all = false; openProject(b.dataset.open); }; });
-    // une case de projet se sélectionne au clic (pour la pré-chauffe) ; double-clic ou « Ouvrir » pour entrer
-    el.querySelectorAll('[data-pick]').forEach((c) => {
-      c.onclick = () => { if (norm(H.sel) !== norm(c.dataset.pick)) { H.sel = c.dataset.pick; render(true); } };
-      c.ondblclick = () => openProject(c.dataset.pick);
+    // clic sur un salon : il passe en surbrillance et s'ouvre ; ⚙ : ses options (le met aussi en surbrillance)
+    el.querySelectorAll('[data-pick]:not([data-pick="__new__"])').forEach((c) => {
+      c.onclick = (e) => { if (e.target.closest('[data-sopt]')) return; leave(() => openProject(c.dataset.pick)); };
       c.onkeydown = (e) => { if (e.key === 'Enter') openProject(c.dataset.pick); };
     });
     el.querySelectorAll('[data-wake]').forEach((b) => { b.onclick = async () => {
@@ -177,10 +179,39 @@ export function initHome(ctx) {
       } catch (er) { say(er.message, 'error'); }
       render(true);
     }; });
-    el.querySelectorAll('[data-bot]').forEach((b) => { b.onpointerdown = (e) => grab(e, b.dataset.bot, '', b.querySelector('img')?.src); });
+    el.querySelectorAll('[data-bot]').forEach((b) => { b.onpointerdown = (e) => grab(e, b.dataset.bot, '', b.querySelector('img')?.src); b.oncontextmenu = (e) => { e.preventDefault(); botMenu(e, b.dataset.bot); }; });
     el.querySelectorAll('[data-pbot]').forEach((b) => { b.onpointerdown = (e) => { e.stopPropagation(); grab(e, b.dataset.pbot, b.dataset.from, b.src); }; b.onclick = (e) => e.stopPropagation(); });
+    el.querySelectorAll('[data-sopt]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); salonMenu(b, b.dataset.sopt); }; });
     el.querySelectorAll('[data-setup]').forEach((b) => { b.onclick = () => ctx.openCard(b.dataset.setup); });
-    el.querySelectorAll('[data-talk]').forEach((b) => { b.onclick = () => ctx.talkTo(b.dataset.talk, H.sel || list[0]?.dir || ''); });
+    el.querySelectorAll('[data-talk]').forEach((b) => { b.onclick = () => ctx.talkTo(b.dataset.talk, list[0]?.dir || ''); });
+  }
+  // ------------------------------------------------------------ nouveau salon : depuis la case (choisir qui invite) ou le clic droit sur un bot
+  function popMenu(x, y, html) {
+    document.querySelector('.z-tpl')?.remove();
+    const m = document.createElement('div'); m.className = 'z-tpl z-smenu'; m.style.left = `${Math.min(x, innerWidth - 230)}px`; m.style.top = `${y}px`; m.innerHTML = html;
+    document.body.appendChild(m); m.onclick = (e) => e.stopPropagation();
+    setTimeout(() => document.addEventListener('click', function off() { m.remove(); document.removeEventListener('click', off); }), 0);
+    return m;
+  }
+  function newSalonMenu(btn) {
+    const r = btn.getBoundingClientRect(); const bots = H.salts?.bots || [];
+    const m = popMenu(r.left, r.bottom + 6, `<div class="z-tplh">Qui ouvre le salon ?</div>${bots.map((b) => `<button data-ns="${esc(b.id)}"><img src="/v2/faces/${esc(faceOf(b.id))}-normal.webp" alt=""> ${esc(b.name)}</button>`).join('')}<hr><button data-ns-dir="1" title="Un salon lié à un dossier existant : le bot peut y lire et y écrire (projet de code)">📁 Lier à un dossier…</button>`);
+    m.querySelectorAll('[data-ns]').forEach((b) => { b.onclick = () => { m.remove(); ctx.newSalon([b.dataset.ns]); }; });
+    m.querySelector('[data-ns-dir]').onclick = () => { m.remove(); newProject(); };
+  }
+  function salonMenu(btn, dir) {
+    const r = btn.getBoundingClientRect(); const on = norm(dir) === norm(preDir());
+    const m = popMenu(r.left - 200, r.bottom + 6, `<div class="z-tplh">${esc(nameOf(dir))}</div><button data-a="pre">${on ? '♨ Couper la pré-chauffe' : '♨ Pré-chauffer ce salon'}</button><button data-a="ren">✎ Renommer</button><button data-a="arch">⤓ Archiver le salon</button><button data-a="del">✕ Supprimer le salon…</button>`);
+    m.querySelector('[data-a="pre"]').onclick = () => { m.remove(); setPreheat(on ? '' : dir); };
+    m.querySelector('[data-a="ren"]').onclick = async () => { m.remove(); const n = prompt('Nouveau nom du salon :', nameOf(dir)); if (n === null) return; await call('/api/work/projects/meta', 'POST', { dir, name: n }).catch((er) => say(er.message, 'error')); await load(); render(true); };
+    m.querySelector('[data-a="arch"]').onclick = async () => { m.remove(); if (!confirm(`Archiver le salon « ${nameOf(dir)} » ?\n\nRien n'est supprimé : il quitte l'accueil et reste dans 🗄 Archive (il revient si tu le rouvres).`)) return; await call('/api/work/projects/meta', 'POST', { dir, archived: true }).catch((er) => say(er.message, 'error')); await load(); render(true); };
+    m.querySelector('[data-a="del"]').onclick = async () => { m.remove(); await ctx.eraseSalon(dir); await load(); render(true); };
+  }
+  function botMenu(e, id) {
+    const b = H.salts?.bots.find((x) => x.id === id); const name = b?.name || id;
+    const m = popMenu(e.clientX, e.clientY, `<button data-a="new">💬 Nouveau salon avec ${esc(name)}</button><button data-a="card">⚙ Sa fiche</button>`);
+    m.querySelector('[data-a="new"]').onclick = () => { m.remove(); ctx.newSalon([id]); };
+    m.querySelector('[data-a="card"]').onclick = () => { m.remove(); ctx.openCard(id); };
   }
   // ------------------------------------------------------------ glisser-déposer des bots
   // Depuis le NEST : clic court = fiche du bot ; clic maintenu (ou glissé) = poser sa bulle sur un projet (on peut le poser sur plusieurs).
@@ -209,6 +240,7 @@ export function initHome(ctx) {
       const to = over?.dataset.pick || ''; H.drag = null;
       const name = H.salts?.bots.find((x) => x.id === bot)?.name || bot;
       try {
+        if (to === '__new__') { await ctx.newSalon([bot]); return; } // bot lâché sur « Nouveau salon »
         if (to && from && norm(to) === norm(from)) { /* reposé au même endroit */ }
         else if (to) {
           if (from) await call('/api/work/projects/meta', 'POST', { dir: from, removeBot: bot });

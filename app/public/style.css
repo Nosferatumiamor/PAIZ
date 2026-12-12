@@ -1389,3 +1389,17 @@ body.v2 .w-face { top: 50px; }
 .work-side { position: relative; }
 .w-sidefold { position: absolute; top: 50%; right: -15px; transform: translateY(-50%); z-index: 5; width: 16px; height: 46px; border-radius: 0 8px 8px 0; border: 1px solid var(--border); border-left: 0; background: var(--bg-2, #141b22); align-self: auto; font-size: 12px; }
 .work.side-off .w-sidefold { right: auto; left: 0; border-left: 1px solid var(--border); border-radius: 0 8px 8px 0; }
+/* menus « nouveau salon » (case et clic droit sur un bot) */
+.z-tpl.z-smenu { transform: none; width: 240px; max-height: 60vh; }
+.z-smenu > button { appearance: none; display: flex; align-items: center; gap: 8px; text-align: left; padding: 7px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); cursor: pointer; font: 600 13px/1.2 var(--sans, sans-serif); }
+.z-smenu > button:hover { background: rgba(255, 255, 255, .06); }
+.z-smenu img { width: 24px; height: 24px; border-radius: 50%; }
+.z-smenu hr { border: 0; border-top: 1px solid var(--border); margin: 4px 2px; }
+.z-pnew.z-over { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79, 216, 196, .2); }
+/* case de salon : clic = ouvrir ; ⚙ = options */
+.z-proj:not(.z-pnew) { cursor: pointer; }
+.z-sopt { appearance: none; width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; opacity: .7; }
+.z-proj:hover .z-sopt, .z-proj.sel .z-sopt { opacity: 1; } .z-sopt:hover { color: var(--text); border-color: var(--accent); }
+/* surbrillance verte au survol seulement (plus de sélection permanente) */
+.z-proj:not(.z-pnew):hover, .z-proj:not(.z-pnew):focus-visible { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 3px rgba(79, 216, 196, .14), 0 10px 26px rgba(0, 0, 0, .35); }
+body.v2 .work-chat-wrap .w-face { top: 48px; }

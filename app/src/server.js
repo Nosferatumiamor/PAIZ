@@ -1,4 +1,5 @@
 // Local HTTP API + web UI. No framework, no build step.
+import { newSalon, testSalon } from './salons.js';
 import { usageReport, recentMap } from './usage.js';
 import { annotateGroups, mergeCopies, planAll, startSmartMerge } from './dedupe.js';
 import { relatedTo } from './related.js';
@@ -332,6 +333,8 @@ export function createServer(db) {
       // ---- démon des SALT (raccourcis globaux, touche d'appel) et essai d'un SALT sur un texte
       // ---- salon à plusieurs bots : note cachée + journal à chaque tour, meneur après une réponse, journal d'un bot
       if (req.method === 'POST' && pathname === '/api/room/prep') { sendJson(res, 200, prepTurn(db, await readBody(req))); return; }
+      if (req.method === 'POST' && pathname === '/api/salons/new') { sendJson(res, 200, newSalon(db, await readBody(req))); return; }
+      if (req.method === 'GET' && pathname === '/api/salons/test') { sendJson(res, 200, testSalon(db)); return; }
       if (req.method === 'GET' && pathname === '/api/room/marks') { sendJson(res, 200, marks(db)); return; }
       if (req.method === 'POST' && pathname === '/api/room/marks') { addMarks(db, await readBody(req)); sendJson(res, 200, { ok: true }); return; }
       if (req.method === 'POST' && pathname === '/api/room/next') { sendJson(res, 200, await nextSpeaker(db, await readBody(req), engineChat)); return; }

@@ -60,6 +60,7 @@ async function one(io, cacheMib, share, ramMib = 0, excl = 0, cpuRam = 0) {
       if (lowMem) throw new Error('arrêté : RAM disponible < 2 Go');
       const j = await r.json(); const tm = j.timings || {}; const text = j.choices?.[0]?.message?.content ?? '';
       msgs.push({ role: 'assistant', content: text }); sha.update(text);
+      { const td = path.join(ROOT, 'reports', 'boost', 'textes'); fs.mkdirSync(td, { recursive: true }); fs.appendFileSync(path.join(td, `${TAG}-c${cacheMib}-s${share}-r${ramMib}x${excl}-cpu${cpuRam}.txt`), `=== tour ${gen.length + 1} ===\n${text}\n\n`); }
       gen.push(+(tm.predicted_n / (tm.predicted_ms / 1000)).toFixed(2));
       if (!row.promptTps) { row.promptTok = tm.prompt_n; row.promptTps = +(tm.prompt_n / (tm.prompt_ms / 1000)).toFixed(1); }
     }

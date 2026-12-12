@@ -108,7 +108,7 @@ export function officialArgs(db, { model, port, ctx, slots, profile, gear = 0, s
   const a = ['-m', model, '--host', '127.0.0.1', '--port', String(port), '-c', String(ctx), '-np', String(slots || 1), '-ngl', '99',
     '-cmoe', '-lm', 'mmap', '--moe-cache-mib', String(cacheMib), '-b', String(p.ub), '-ub', String(p.ub), '--no-webui',
     // cache de conversations en RAM plafonné (llama.cpp prend 8 Go par défaut : contraire à la sobriété)
-    '--cache-ram', String(cacheRam)];
+    '--cache-ram', String(cacheRam), '--metrics'];
   if (slotDir) a.push('--slot-save-path', slotDir);
   if (!c.reasoning) a.push('--reasoning-budget', '0');
   return a;

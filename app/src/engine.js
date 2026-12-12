@@ -13,7 +13,7 @@ import { getSetting, setSetting } from './db.js';
 import { registerChild } from './orphans.js';
 import { warmEngine } from './warm.js';
 import { isStockModel, stockConfig, stockArgs, stockPlan, stockMissingMessage, killTree, backendChoice, officialArgs, officialPlan, OFFICIAL_ENV, ramGuardMib, officialConfig, OFFICIAL_GEARS, officialRamTier } from './stockengine.js';
-import { slotDirFor, saveSlots, restoreSlots as restoreSlotFiles, busySlots, cacheRamMib, slotSaveMib, pruneSlotDirs } from './slotstate.js';
+import { slotDirFor, saveSlots, restoreSlots as restoreSlotFiles, busySlots, cacheRamMib, slotSaveMib, slotDayMib, slotMinTokens, pruneSlotDirs } from './slotstate.js';
 
 // mêmes profils que scripts/run-npc-server.ps1 du dépôt WeightStream
 // modes adaptatifs : ceux où la vitesse (1 à 6) se règle
@@ -258,7 +258,7 @@ async function keepOfficialSlots(db) {
   for (const fn of beforeStopHooks) { try { fn(); } catch { /* sans effet */ } }
   for (let i = 0; i < 40; i++) { const b = await busySlots(current.port); if (!b || !b.length) break; await new Promise((r) => setTimeout(r, 250)); }
   const t0 = Date.now();
-  const kept = await saveSlots(current.port, current.slots, current.slotDir, { capMib: db ? slotSaveMib(db) : 4096, log: pushLog });
+  const kept = await saveSlots(current.port, current.slots, current.slotDir, { capMib: db ? slotSaveMib(db) : 4096, dayMib: db ? slotDayMib(db) : 4096, minTokens: db ? slotMinTokens(db) : 512, log: pushLog });
   if (kept.length) pushLog(`[paiz] ${kept.length} conversation(s) gardée(s) (${kept.reduce((n, k) => n + k.tokens, 0)} jetons, ${Math.round(kept.reduce((n, k) => n + k.bytes, 0) / 1048576)} Mo) en ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
   if (db) pruneSlotDirs(slotSaveMib(db));
 }

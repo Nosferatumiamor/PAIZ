@@ -21,6 +21,25 @@ export function slotDirFor(modelPath) {
 }
 export const cacheRamMib = (db) => Math.max(0, Number(getSetting(db, 'engine.cacheRamMib', 1024)) || 0);
 export const slotSaveMib = (db) => Math.max(0, Number(getSetting(db, 'engine.slotSaveMib', 4096)));
+// Ménager le SSD : au plus engine.slotDayMib écrits par jour (défaut 4 Go), et pas de sauvegarde pour une conversation courte
+// (moins de engine.slotMinTokens jetons : la relire coûte quelques secondes, l'écrire coûterait des centaines de Mo).
+export const slotDayMib = (db) => Math.max(0, Number(getSetting(db, 'engine.slotDayMib', 4096)));
+export const slotMinTokens = (db) => Math.max(0, Number(getSetting(db, 'engine.slotMinTokens', 512)));
+const LEDGER = () => path.join(SLOT_ROOT(), 'ecrit-aujourdhui.json');
+const today = () => new Date().toISOString().slice(0, 10);
+export function writtenToday() {
+  try { const j = JSON.parse(fs.readFileSync(LEDGER(), 'utf8')); return j.day === today() ? Number(j.bytes) || 0 : 0; } catch { return 0; }
+}
+function addWritten(bytes) {
+  try { fs.mkdirSync(SLOT_ROOT(), { recursive: true }); fs.writeFileSync(LEDGER(), JSON.stringify({ day: today(), bytes: writtenToday() + bytes })); } catch { /* ignoré */ }
+}
+async function slotTokens(port) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/slots`, { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) return null;
+    return new Map((await r.json()).map((x) => [x.id, Number(x.n_prompt_tokens) || 0]));
+  } catch { return null; }
+}
 const fileOf = (i) => `paiz-slot-${i}.bin`;
 
 async function slotCall(port, id, action, filename, timeoutMs = 60000) {
@@ -40,16 +59,20 @@ export async function busySlots(port) {
   } catch { return null; }
 }
 // Écrit les emplacements non vides sur le disque. Renvoie [{ id, file, tokens, bytes }].
-export async function saveSlots(port, n, dir, { capMib = 4096, log = () => {} } = {}) {
+export async function saveSlots(port, n, dir, { capMib = 4096, dayMib = 4096, minTokens = 512, log = () => {} } = {}) {
   const out = []; let total = 0;
+  const toks = minTokens > 0 ? await slotTokens(port) : null;
   for (let i = 0; i < n; i++) {
     const file = fileOf(i); const full = path.join(dir, file);
+    const nt = toks?.get(i);
+    if (nt != null && nt > 0 && nt < minTokens) { log(`[paiz] conversation ${i} non gardée : ${nt} jetons, plus rapide à relire qu'à écrire sur le SSD.`); continue; }
+    if (dayMib > 0 && writtenToday() >= dayMib * 1048576) { log(`[paiz] conversations non gardées : ${dayMib} Mo déjà écrits aujourd'hui (ménagement du SSD).`); break; }
     try {
       const r = await slotCall(port, i, 'save', file);
       const bytes = Number(r.n_written) || (fs.existsSync(full) ? fs.statSync(full).size : 0);
       if (!r.n_saved) { fs.rmSync(full, { force: true }); continue; }
       if (capMib > 0 && total + bytes > capMib * 1048576) { fs.rmSync(full, { force: true }); log(`[paiz] conversation ${i} non gardée : plafond de ${capMib} Mo atteint.`); continue; }
-      total += bytes; out.push({ id: i, file, tokens: r.n_saved, bytes });
+      total += bytes; addWritten(bytes); out.push({ id: i, file, tokens: r.n_saved, bytes });
     } catch (e) { fs.rmSync(full, { force: true }); log(`[paiz] conversation ${i} non gardée : ${e.message}`); }
   }
   return out;

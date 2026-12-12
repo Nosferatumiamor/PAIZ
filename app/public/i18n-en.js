@@ -1540,10 +1540,23 @@ export const PAIRS = [["rangé","parked"],
 ["Constats froids et exacts","Cold, exact statements"],
 ["Caractère perso","Custom character"],
 ["Le service de discussion est arrêté : le nombre de fils s'affichera une fois démarré.","The chat service is stopped: thread counts will show once it starts."],
-["▶ Démarrer","▶ Start"]
+["▶ Démarrer","▶ Start"],
+["Projets","Projects"],
+["Pré-chauffe","Pre-warm"],
+["Couper la pré-chauffe","Turn pre-warm off"],
+["Pré-chauffer ce projet","Pre-warm this project"],
+["Ce projet est en pré-chauffe (un seul projet à la fois)","This project is pre-warmed (one project at a time)"],
+["Pré-chauffer ce projet : service et modèle prêts d’avance, aussi au démarrage de PAIZ","Pre-warm this project: service and model ready in advance, also when PAIZ starts"],
+["Projet en pré-chauffe","Pre-warmed project"],
+["Nouveau SALT : un caractère, une mission","New SALT: one character, one mission"],
+["Pré-chauffe coupée : rien ne se charge au démarrage.","Pre-warm off: nothing loads at startup."],
+["Le modèle reste chargé : une réponse est en cours.","The model stays loaded: a reply is in progress."]
 ];
 export const RULES = [
   // écran d'accueil (home.js)
+  [/^prête pour (.+)$/, 'ready for $1'], [/^sur (.+) · basculer vers (.+)$/, 'on $1 · switch to $2'],
+  [/^Pré-chauffer (.+) \(un seul projet à la fois\)$/, 'Pre-warm $1 (one project at a time)'],
+  [/^Pré-chauffe : (.+?)( \(retirée de (.+)\))?\. Le modèle se prépare\.$/, (m, a, b, c) => 'Pre-warm: ' + a + (c ? ' (removed from ' + c + ')' : '') + '. The model is getting ready.'],
   [/^Tous les projets \((\d+)\), du plus récent au plus ancien$/, 'All projects ($1), newest first'],
   [/(\d+) fils?\b/g, (m, n) => n + (n === '1' ? ' thread' : ' threads')],
   [/^aujourd'hui, /, 'today, '], [/^hier, /, 'yesterday, '], [/^il y a (\d+) jours$/, '$1 days ago'],

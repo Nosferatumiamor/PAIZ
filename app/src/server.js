@@ -49,6 +49,7 @@ import { linksForAll, moveInfo, moveModel, mergeRoots } from './placement.js';
 import { setupState, markSetupDone, installOpencode, opencodeJob } from './setup.js';
 import { listProjects, saveProjects, patchProject, folderSize, revealFolder } from './projects.js';
 import { listSalts, patchSalt } from './salt.js';
+import { getPreheat, setPreheat } from './preheat.js';
 import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
 import { listShelf, shelve, restore, shelfState } from './shelf.js';
@@ -307,6 +308,23 @@ export function createServer(db) {
         if (req.method === 'GET') { sendJson(res, 200, listProjects(db)); return; }
       }
       if (req.method === 'POST' && pathname === '/api/work/projects/meta') { const b = await readBody(req); sendJson(res, 200, patchProject(db, b.dir, b)); return; }
+      // ---- pré-chauffe d'UN projet (accueil et discussion) : service OpenCode + modèle chargés d'avance
+      if (pathname === '/api/work/preheat') {
+        if (req.method === 'GET') { sendJson(res, 200, { preheat: getPreheat(db) }); return; }
+        if (req.method === 'POST') {
+          const b = await readBody(req); const r = setPreheat(db, b.dir); let note = '';
+          if (r.preheat) {
+            await ensureOpencode(db, Number((req.headers.host || '').split(':').pop()) || DEFAULT_PORT);
+            const eng = await engineStatus(db);
+            if (!eng.running) { const a = await autoloadLast(db, { minFreeMb: 0 }).catch((e) => ({ skipped: e.message })); if (a.skipped) note = `Modèle non chargé : ${a.skipped}.`; }
+          } else if ((await engineStatus(db)).running) {
+            if (relayStatus().active) note = 'Le modèle reste chargé : une réponse est en cours.';
+            else { relayAbortAll(); await stopEngine(db); }
+          }
+          sendJson(res, 200, { ...r, note });
+          return;
+        }
+      }
       // ---- SALT : les bots du NEST (écran d'accueil)
       if (pathname === '/api/salt') {
         if (req.method === 'GET') { sendJson(res, 200, listSalts(db)); return; }
@@ -995,6 +1013,7 @@ export async function startServer({ port = DEFAULT_PORT, open = false, host = '1
   startMemory(db);
   startPartialSweeper(db);
   seedWebSearch(db);
+  if (autoload && getPreheat(db)) setTimeout(() => { ensureOpencode(db, port).catch((e) => console.log('Pré-chauffe : ' + (e.message || e))); }, 1200).unref?.(); // projet en pré-chauffe : le service de discussion aussi
   if (autoload) setTimeout(() => { autoloadLast(db).catch((e) => console.log('Chargement auto : ' + (e.message || e))); }, 1500).unref?.();
   const url = `http://${host}:${port}`;
   if (!quiet) {

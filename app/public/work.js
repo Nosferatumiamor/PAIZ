@@ -3,7 +3,8 @@
 import { modeControlsHtml, wireModeControls, locate } from '/modes.js';
 import { initTasksBar } from '/tasksbar.js';
 import { initMemory } from '/memory.js';
-import { initHome } from '/home.js';
+import { initHome, switchHtml } from '/home.js';
+import { getLang, setLang } from '/i18n.js';
 import { mountToolBudget, chooseToolProfile } from '/toolbudget.js';
 import { blip, blipSettings, setBlipSettings, VOICES, stopBlips, voiceKeyFor, setVoiceFor } from '/blips.js';
 // Une image jointe est ramenée à 1024 px sur son plus grand côté (JPEG) : un modèle de vision la découpe en morceaux,
@@ -598,7 +599,9 @@ function renderHead() {
   const EYE = { live: ['👁', 'Œil : toujours prêt (chargé au lancement de PAIZ). Clic : à la demande'], demand: ['👁', 'Œil : à la demande (chargé pour une image, déchargé après 10 min). Clic : éteint'], off: ['👁', 'Œil éteint : les images ne sont pas vues. Clic : toujours prêt'] };
   const em = S.eye?.mode || 'demand';
   const eyeBtn = `<button class="btn small ghost w-eye ${em}" id="w-eye" title="${EYE[em][1]}" aria-label="${EYE[em][1]}">${EYE[em][0]}<small>${em === 'live' ? 'live' : em === 'demand' ? 'auto' : 'off'}</small></button>`;
-  const gear = eyeBtn + `<button class="btn small ghost w-snd ${snd ? 'on' : ''}" id="w-snd" title="${snd ? 'Couper les sons de dialogue' : 'Activer les sons de dialogue (bips façon jeux rétro)'}" aria-label="${snd ? 'Couper les sons de dialogue' : 'Activer les sons de dialogue'}">${snd ? '🔊' : '🔇'}</button><label class="w-vol ${snd ? '' : 'off'}" title="Volume des sons de dialogue"><span class="w-vol-tri"><i style="width:${Math.round(blipSettings().vol * 100)}%"></i></span><input type="range" id="w-vol" min="0" max="100" value="${Math.round(blipSettings().vol * 100)}" aria-label="Volume des sons de dialogue"></label><button class="btn small ghost w-pergear" id="w-pergear" title="Caractère du modèle (pré-prompt)">⚙ ${esc(S.per ? (S.per.profiles.find((p) => p.id === S.per.active)?.name || 'Assistant') : 'Assistant')}</button>`;
+  const pdir = s?.location?.directory || S.folder || ''; const pon = !!pdir && normDir(pdir) === normDir(HOME.preheatDir());
+  const pre = pdir ? `<span class="w-pre" title="${pon ? 'Ce projet est en pré-chauffe (un seul projet à la fois)' : 'Pré-chauffer ce projet : service et modèle prêts d’avance, aussi au démarrage de PAIZ'}">♨ ${switchHtml('w-pre', pon, pon ? 'Couper la pré-chauffe' : 'Pré-chauffer ce projet')}</span>` : '';
+  const gear = pre + eyeBtn + `<button class="btn small ghost w-snd ${snd ? 'on' : ''}" id="w-snd" title="${snd ? 'Couper les sons de dialogue' : 'Activer les sons de dialogue (bips façon jeux rétro)'}" aria-label="${snd ? 'Couper les sons de dialogue' : 'Activer les sons de dialogue'}">${snd ? '🔊' : '🔇'}</button><label class="w-vol ${snd ? '' : 'off'}" title="Volume des sons de dialogue"><span class="w-vol-tri"><i style="width:${Math.round(blipSettings().vol * 100)}%"></i></span><input type="range" id="w-vol" min="0" max="100" value="${Math.round(blipSettings().vol * 100)}" aria-label="Volume des sons de dialogue"></label><button class="btn small ghost w-pergear" id="w-pergear" title="Caractère du modèle (pré-prompt)">⚙ ${esc(S.per ? (S.per.profiles.find((p) => p.id === S.per.active)?.name || 'Assistant') : 'Assistant')}</button>`;
   const sm = s?.model; const cloud = !!sm && sm.providerID && sm.providerID !== 'paiz';
   const modelBtn = S.cur ? `<button class="btn small ghost w-modelbtn ${cloud ? 'cloud' : ''}" id="w-modelbtn" title="Choisir le modèle de cette session : local ou cloud gratuit (OpenCode)">${cloud ? `☁ ${esc(sm.id)}` : `🖥 ${esc(S.st?.engine?.lastAssetName || 'Local')}`} ▾</button><button class="btn small ghost" id="w-usagebtn" title="Consommation de jetons : local et distant">📊 Jetons</button>` : '';
   const tabs = S.tabsBy[S.cur || ''] || [];
@@ -615,6 +618,7 @@ function renderHead() {
     $('#w-eye').onclick = async () => { const nx = { live: 'demand', demand: 'off', off: 'live' }[S.eye?.mode || 'demand']; try { S.eye = await call('/api/eye', 'POST', { mode: nx }); say({ live: 'Œil toujours prêt : il se charge maintenant (processeur, ~2,5 Go de RAM).', demand: 'Œil à la demande : chargé pour une image, déchargé après 10 min.', off: 'Œil éteint : les images ne seront pas vues.' }[nx]); } catch (e) { say(e.message, 'error'); } renderHead(); };
     $('#w-snd').onclick = () => { const on = !blipSettings().on; setBlipSettings({ on }); if ($('#w-blip-on')) $('#w-blip-on').checked = on; if (on) blip('Son activé.', S.per?.active, true); else stopBlips(); renderHead(); };
     if ($('#w-modelbtn')) $('#w-modelbtn').onclick = openModelMenu;
+    if ($('#w-pre')) $('#w-pre').onclick = () => HOME.setPreheat(pon ? '' : pdir);
     if ($('#w-usagebtn')) $('#w-usagebtn').onclick = openUsage;
     $('#w-head').querySelectorAll('[data-tab]').forEach((el) => { el.onclick = (e) => { const x = e.target.closest('[data-closetab]'); if (x) { S.tabsBy[S.cur || ''] = (S.tabsBy[S.cur || ''] || []).filter((q) => q.id !== x.dataset.closetab); if (S.tab === x.dataset.closetab) S.tab = 'chat'; S.headSig = ''; renderHead(); return; } if (S.tab === el.dataset.tab) return; S.tab = el.dataset.tab; S.headSig = ''; renderHead(); }; });
   }
@@ -1009,7 +1013,7 @@ initMemory({ root, call, say, esc, getDir: () => sessionDir(), getMsgs: () => S.
 
 // ---- écran d'accueil : NEST (SALT) + projets récents
 function setHome(on) {
-  S.home = !!on; root.dataset.home = S.home ? '1' : '';
+  S.home = !!on; root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; // accueil épuré : le bandeau du haut s'efface (v2.css)
   if (S.home) { S.homeAt = Date.now(); HOME.refresh(); } else { renderAll(); $('#w-text')?.focus(); }
 }
 // ouvrir un projet : son fil le plus récent, sinon une nouvelle session dans son dossier
@@ -1033,12 +1037,14 @@ async function talkTo(id, dir) {
 const HOME = initHome({
   el: null, call, say, esc, getS: () => S, faceOf: (id) => faceOf(id), aliasOf: (d) => loadAliases()[normDir(d)],
   inTrash, sessTrashed, openProject, newProject, talkTo, openPersona: (id) => openPersona(id), startService,
+  langLabel: () => (getLang() === 'en' ? 'FR' : 'EN'), toggleLang: () => setLang(getLang() === 'en' ? 'fr' : 'en'),
+  onPreheat: () => { S.headSig = ''; renderHead(); },
 });
 
 let started = false; let timer = null; let opening = false;
 async function open() {
   if (opening) return; opening = true;
-  if (!started) { started = true; frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
+  if (!started) { started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
   try {
     await poll();
     if (S.st?.oc?.running && !S.ready) { S.ready = true; openStream(); await refreshSessions(); }

@@ -292,3 +292,11 @@ body.v2 #view-tools .tool-card { border-radius: 16px; }
 .v2-wl { display: flex; flex-wrap: wrap; gap: 4px; }
 .v2-w { padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .07); font-size: 12px; }
 .v2-w i { opacity: .6; font-style: normal; }
+
+/* ---------- Accueil épuré : le bandeau s'efface, la charge machine et la pastille moteur se rangent en bas à gauche ---------- */
+body.v2[data-v2group="chat"][data-zen="1"] .v2-head { position: fixed; top: auto; bottom: 18px; left: 22px; right: auto; padding: 0; background: transparent; border: 0; backdrop-filter: none; flex-wrap: nowrap; }
+body.v2[data-v2group="chat"][data-zen="1"] .v2-head > :not(.v2-mon):not(.v2-pillwrap) { display: none; }
+body.v2[data-v2group="chat"][data-zen="1"] .v2-subs { display: none; }
+body.v2[data-v2group="chat"][data-zen="1"] .v2-pop { top: auto; bottom: calc(100% + 10px); right: auto; left: 0; }
+body.v2[data-v2group="chat"][data-zen="1"] .v2-pill { background: rgba(18, 28, 34, .85); backdrop-filter: blur(8px); }
+body.v2[data-v2group="chat"][data-zen="1"] main { padding-top: 0; }

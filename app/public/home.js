@@ -1,22 +1,26 @@
-// Écran d'accueil de « Discuter » : le NEST (les SALT, petits bots mono-tâche) en haut, la grille des projets récents en dessous,
-// et une recherche de projets. Il remplace l'arrivée directe sur la discussion ; work.js garde tout le reste (fils, discussion, tâches).
-// Données : /api/salt (bots tirés des caractères), /api/work/projects (projets + métadonnées), sessions OpenCode et file des tâches.
+// Écran d'accueil de « Discuter », version épurée : PAIZ au centre, les SALT (petits bots mono-tâche) qui flottent en une rangée,
+// la grille des projets récents, une recherche, et l'interrupteur de pré-chauffe en bas à droite (UN projet à la fois).
+// Le bandeau du haut disparaît ici (body[data-zen]) ; la charge machine et la pastille moteur se rangent en bas à gauche (v2.css).
+// Données : /api/salt, /api/work/projects, /api/work/preheat, sessions OpenCode et file des tâches.
 const DAY = 86400000;
+export const norm = (d) => String(d || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+// petit interrupteur à bascule (rond qui glisse) : partagé avec l'en-tête de la discussion
+export function switchHtml(id, on, title) { return `<button class="z-switch ${on ? 'on' : ''}" id="${id}" role="switch" aria-checked="${on}" title="${title}"><i></i></button>`; }
+
 export function initHome(ctx) {
   const { call, say, esc, getS, faceOf, openProject, newProject, openPersona, startService } = ctx;
   let el = ctx.el;
-  const H = { salts: null, meta: new Map(), tasks: [], q: '', drop: false, all: false, sig: '' };
-  const norm = (d) => String(d || '').replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase();
+  const H = { salts: null, meta: new Map(), tasks: [], pre: null, sel: '', q: '', drop: false, all: false, sig: '' };
   const base = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 
   async function load() {
-    const [s, p, t] = await Promise.all([call('/api/salt').catch(() => null), call('/api/work/projects').catch(() => null), call('/api/tasks').catch(() => null)]);
+    const [s, p, t, ph] = await Promise.all([call('/api/salt').catch(() => null), call('/api/work/projects').catch(() => null), call('/api/tasks').catch(() => null), call('/api/work/preheat').catch(() => null)]);
     if (s) H.salts = s;
     if (p) H.meta = new Map(p.projects.map((x) => [norm(x.dir), x]));
     if (t) H.tasks = t.tasks || [];
+    if (ph) H.pre = ph.preheat;
   }
   const nameOf = (dir) => H.meta.get(norm(dir))?.name || ctx.aliasOf?.(dir) || base(dir);
-  // projets connus (hors corbeille), avec fils, date de dernière activité et bots impliqués, du plus récent au plus ancien
   function projects() {
     const S = getS(); const rows = new Map();
     const row = (d) => { const k = norm(d); if (!rows.has(k)) { const m = H.meta.get(k) || {}; rows.set(k, { dir: d, ss: [], at: Date.parse(m.lastAt || m.addedAt || 0) || 0, bots: new Set() }); } return rows.get(k); };
@@ -36,10 +40,21 @@ export function initHome(ctx) {
     return days <= 0 ? `aujourd'hui, ${hm}` : days === 1 ? `hier, ${hm}` : days < 7 ? `il y a ${days} jours` : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
   };
 
-  // ------------------------------------------------------------ NEST
+  // ------------------------------------------------------------ pré-chauffe (un seul projet)
+  const preDir = () => H.pre?.dir || '';
+  async function setPreheat(dir) {
+    try {
+      const r = await call('/api/work/preheat', 'POST', { dir: dir || '' }); H.pre = r.preheat;
+      if (r.preheat) say(`Pré-chauffe : ${nameOf(r.preheat.dir)}${r.previous && norm(r.previous.dir) !== norm(r.preheat.dir) ? ` (retirée de ${nameOf(r.previous.dir)})` : ''}. Le modèle se prépare.`);
+      else say('Pré-chauffe coupée : rien ne se charge au démarrage.');
+      if (r.note) say(r.note);
+    } catch (e) { say(e.message, 'error'); }
+    render(true); ctx.onPreheat?.();
+  }
+
+  // ------------------------------------------------------------ NEST : une rangée de bots qui flottent
   function saltState(b) {
-    const S = getS(); const run = H.tasks.find((t) => t.status === 'running');
-    const act = S.st?.relay?.active;
+    const S = getS(); const run = H.tasks.find((t) => t.status === 'running'); const act = S.st?.relay?.active;
     if (b.speaking && (act || run)) {
       const pct = run && run.maxTokens ? Math.min(97, Math.round((run.outTok / run.maxTokens) * 100)) : null;
       const what = run ? `Tâche : ${run.title}` : act?.phase === 'ecriture' ? 'Écrit une réponse' : act?.phase === 'chargement' ? 'Charge le modèle' : 'Lit la demande';
@@ -48,38 +63,35 @@ export function initHome(ctx) {
     if (b.awake) return { k: 'awake', label: b.speaking ? 'Éveillé · en discussion' : 'Éveillé' };
     return { k: 'sleep', label: 'Endormi' };
   }
-  function saltCard(b) {
+  function pebble(b, i) {
     const st = saltState(b);
-    const expr = st.k === 'work' ? 'souriant' : 'normal';
-    const bar = st.k === 'work' ? `<div class="h-track" title="${esc(st.what)}"><div class="h-fill ${st.pct == null ? 'ind' : ''}" style="width:${st.pct ?? 35}%"></div></div><div class="h-what">${esc(st.what)}</div>` : '';
     const key = b.hotkey ? `<span class="h-key ${b.awake ? 'on' : ''}" title="${b.awake ? 'Raccourci actif' : 'Raccourci inactif tant que le SALT dort'}">⌨ ${esc(b.hotkey)}</span>` : '';
-    return `<div class="h-salt ${st.k}" data-salt="${esc(b.id)}">
-      <button class="h-face" data-talk="${esc(b.id)}" title="Parler avec ${esc(b.name)}"><img src="/v2/faces/${esc(faceOf(b.id, b.face))}-${expr}.webp" alt="">${st.k === 'sleep' ? '<span class="h-zz">z<small>z</small></span>' : ''}</button>
-      <div class="h-sname">${esc(b.name)}</div>
-      <div class="h-role" title="${esc(b.role)}">${esc(b.role)}</div>
-      <div class="h-state"><i></i>${esc(st.label)}${key}</div>${bar}
-      <div class="h-sbtns"><button class="btn small" data-wake="${esc(b.id)}">${b.awake ? 'Endormir' : 'Réveiller'}</button><button class="btn small ghost" data-setup="${esc(b.id)}" title="Caractère, visage et voix">⚙</button></div>
+    return `<div class="z-peb ${st.k}" style="--d:${(i * 0.7) % 4}s">
+      <button class="z-face" data-talk="${esc(b.id)}" title="Parler avec ${esc(b.name)}"><img src="/v2/faces/${esc(faceOf(b.id))}-${st.k === 'work' ? 'souriant' : 'normal'}.webp" alt="">${st.k === 'sleep' ? '<span class="h-zz">z<small>z</small></span>' : ''}</button>
+      <div class="z-pname"><i></i>${esc(b.name)}</div>
+      ${st.k === 'work' ? `<div class="h-track" title="${esc(st.what)}"><div class="h-fill ${st.pct == null ? 'ind' : ''}" style="width:${st.pct ?? 35}%"></div></div>` : ''}
+      <div class="z-more"><div class="z-role">${esc(b.role)}</div><div class="z-st">${esc(st.label)}${st.k === 'work' ? ` · ${esc(st.what)}` : ''}${key}</div>
+        <div class="z-btns"><button class="btn small" data-wake="${esc(b.id)}">${b.awake ? 'Endormir' : 'Réveiller'}</button><button class="btn small ghost" data-setup="${esc(b.id)}" title="Caractère, visage et voix">⚙</button></div></div>
     </div>`;
   }
 
   // ------------------------------------------------------------ projets
   function projCard(r) {
-    const S = getS(); const bots = [...r.bots].slice(0, 5);
-    const n = S.st?.oc?.running ? `${r.live} fil${r.live > 1 ? 's' : ''}` : '';
-    return `<button class="h-proj" data-open="${esc(r.dir)}" title="${esc(r.dir)}">
-      <div class="h-pthumb"><span>${esc(nameOf(r.dir).slice(0, 1).toUpperCase())}</span></div>
-      <div class="h-ptitle">${esc(nameOf(r.dir))}</div>
-      <div class="h-pmeta">${esc(when(r.at))}${n ? ` · ${n}` : ''}</div>
-      <div class="h-pbots">${bots.map((b) => `<img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" title="${esc(H.salts?.bots.find((x) => x.id === b)?.name || b)}">`).join('')}</div>
-    </button>`;
+    const S = getS(); const bots = [...r.bots].slice(0, 5); const sel = norm(r.dir) === norm(H.sel); const hot = norm(r.dir) === norm(preDir());
+    const n = S.st?.oc?.running ? ` · ${r.live} fil${r.live > 1 ? 's' : ''}` : '';
+    return `<div class="z-proj ${sel ? 'sel' : ''} ${hot ? 'hot' : ''}" data-pick="${esc(r.dir)}" title="${esc(r.dir)}" tabindex="0">
+      ${hot ? '<span class="z-hot" title="Projet en pré-chauffe">♨</span>' : ''}
+      <div class="z-ptitle">${esc(nameOf(r.dir))}</div>
+      <div class="z-pmeta">${esc(when(r.at))}${n}</div>
+      <div class="z-pfoot"><div class="h-pbots">${bots.map((b) => `<img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" title="${esc(H.salts?.bots.find((x) => x.id === b)?.name || b)}">`).join('')}</div><button class="btn small primary z-open" data-open="${esc(r.dir)}">Ouvrir</button></div>
+    </div>`;
   }
   function dropHtml(list) {
-    const q = H.q.trim().toLowerCase();
-    let rows; let foot = '';
+    const q = H.q.trim().toLowerCase(); let rows;
     if (H.all) rows = list.slice().sort((a, b) => b.at - a.at);
     else if (q) rows = list.filter((r) => nameOf(r.dir).toLowerCase().includes(q) || r.dir.toLowerCase().includes(q));
     else rows = list.slice(0, 10);
-    if (!H.all) foot = `<button class="h-dall" data-all="1">Tous les projets (${list.length}), du plus récent au plus ancien</button>`;
+    const foot = H.all ? '' : `<button class="h-dall" data-all="1">Tous les projets (${list.length}), du plus récent au plus ancien</button>`;
     const head = H.all ? '<div class="h-dh">Tous les projets</div>' : q ? '' : '<div class="h-dh">10 projets récents</div>';
     return head + (rows.map((r) => `<button class="h-ditem" data-open="${esc(r.dir)}"><b>${esc(nameOf(r.dir))}</b><span>${esc(when(r.at))}</span><small>${esc(r.dir)}</small></button>`).join('') || '<div class="h-dnone">Aucun projet ne porte ce nom.</div>') + foot;
   }
@@ -87,36 +99,54 @@ export function initHome(ctx) {
   function render(force) {
     const S = getS(); if (!el) return;
     const list = projects(); const bots = H.salts?.bots || [];
-    const sig = JSON.stringify([bots, list.map((r) => [r.dir, r.at, r.live, [...r.bots]]), H.tasks.map((t) => [t.id, t.status, t.outTok]), S.st?.relay?.active?.phase || '', !!S.st?.oc?.running, H.q, H.drop, H.all]);
+    if (!H.sel || !list.some((r) => norm(r.dir) === norm(H.sel))) H.sel = (preDir() && list.find((r) => norm(r.dir) === norm(preDir()))?.dir) || list[0]?.dir || '';
+    const sig = JSON.stringify([bots, list.map((r) => [r.dir, r.at, r.live, [...r.bots]]), H.tasks.map((t) => [t.id, t.status, t.outTok]), S.st?.relay?.active?.phase || '', !!S.st?.oc?.running, H.q, H.drop, H.all, H.sel, preDir()]);
     if (!force && sig === H.sig) return; H.sig = sig;
     const keepFocus = document.activeElement?.id === 'h-q'; const pos = keepFocus ? document.activeElement.selectionStart : 0;
-    el.innerHTML = `<div class="h-home">
-      <section class="h-nest">
-        <div class="h-sec"><h2>NEST</h2><span class="h-sub">Tes SALT : de petits bots qui ne font qu'une chose, réveillés quand tu en as besoin.</span></div>
-        <div class="h-salts">${bots.map(saltCard).join('')}<button class="h-salt h-new" id="h-newsalt"><span class="h-plus">＋</span><div class="h-sname">Nouveau SALT</div><div class="h-role">Un caractère, une mission</div></button></div>
+    const selName = H.sel ? nameOf(H.sel) : ''; const on = !!H.sel && norm(H.sel) === norm(preDir());
+    el.innerHTML = `<div class="z-home">
+      <header class="z-hero"><img class="z-logo" src="/v2/logo.webp" alt=""><h1 class="z-title">PA<b>IZ</b></h1>
+        <nav class="z-nav"><button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
+      <section class="z-nest" aria-label="NEST">
+        <div class="z-row">${bots.map(pebble).join('')}<div class="z-peb z-new"><button class="z-face" id="h-newsalt" title="Nouveau SALT : un caractère, une mission"><span>＋</span></button><div class="z-pname">Nouveau SALT</div></div></div>
       </section>
-      <section class="h-projs">
-        <div class="h-sec"><h2>Projets récents</h2><span class="v2-grow"></span>
+      <section class="z-projs">
+        <div class="z-phead"><h2>Projets</h2><span class="v2-grow"></span>
           <div class="h-search"><input class="input" id="h-q" placeholder="Chercher un projet…" autocomplete="off" value="${esc(H.q)}">${H.drop ? `<div class="h-drop">${dropHtml(list)}</div>` : ''}</div></div>
-        ${S.st && !S.st.oc?.running ? '<div class="h-svc">Le service de discussion est arrêté : le nombre de fils s\'affichera une fois démarré. <button class="btn small primary" id="h-start">▶ Démarrer</button></div>' : ''}
-        <div class="h-pgrid"><button class="h-proj h-pnew" id="h-newproj"><div class="h-pthumb"><span>＋</span></div><div class="h-ptitle">Nouveau projet</div><div class="h-pmeta">Choisir un dossier</div></button>${list.slice(0, 11).map(projCard).join('')}</div>
-      </section></div>`;
+        ${S.st && !S.st.oc?.running ? '<div class="h-svc">Le service de discussion est arrêté : le nombre de fils s\'affichera une fois démarré. <button class="btn small" id="h-start">▶ Démarrer</button></div>' : ''}
+        <div class="z-pgrid"><button class="z-proj z-pnew" id="h-newproj"><span class="z-plus">＋</span><div class="z-ptitle">Nouveau projet</div><div class="z-pmeta">Choisir un dossier</div></button>${list.slice(0, 11).map(projCard).join('')}</div>
+      </section>
+      ${H.sel ? `<div class="z-preheat"><span class="z-prel"><b>Pré-chauffe</b><small>${on ? `prête pour ${esc(selName)}` : preDir() ? `sur ${esc(nameOf(preDir()))} · basculer vers ${esc(selName)}` : esc(selName)}</small></span>${switchHtml('h-pre', on, on ? 'Couper la pré-chauffe' : `Pré-chauffer ${selName} (un seul projet à la fois)`)}</div>` : ''}
+    </div>`;
     const qi = el.querySelector('#h-q');
     if (keepFocus) { qi.focus(); qi.setSelectionRange(pos, pos); }
     qi.onfocus = () => { if (!H.drop) { H.drop = true; render(true); } };
     qi.oninput = () => { H.q = qi.value; H.all = false; H.drop = true; render(true); };
-    qi.onkeydown = (e) => { if (e.key === 'Escape') { H.drop = false; H.q = ''; H.all = false; qi.blur(); render(true); } else if (e.key === 'Enter') { const f = el.querySelector('.h-drop [data-open]'); if (f) f.click(); } };
+    qi.onkeydown = (e) => { if (e.key === 'Escape') { H.drop = false; H.q = ''; H.all = false; qi.blur(); render(true); } else if (e.key === 'Enter') { el.querySelector('.h-drop [data-open]')?.click(); } };
     el.querySelector('#h-newproj').onclick = newProject;
     el.querySelector('#h-newsalt').onclick = () => openPersona(null);
     el.querySelector('#h-start')?.addEventListener('click', startService);
+    el.querySelector('#h-pre')?.addEventListener('click', () => setPreheat(on ? '' : H.sel));
+    el.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => window.paizV2?.setGroup(b.dataset.go); });
+    el.querySelector('[data-lang]').onclick = () => ctx.toggleLang?.();
     el.querySelectorAll('[data-all]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => { H.all = true; render(true); el.querySelector('#h-q')?.focus(); }; });
-    el.querySelectorAll('[data-open]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => { H.drop = false; H.all = false; openProject(b.dataset.open); }; });
+    el.querySelectorAll('[data-open]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); H.drop = false; H.all = false; openProject(b.dataset.open); }; });
+    // une case de projet se sélectionne au clic (pour la pré-chauffe) ; double-clic ou « Ouvrir » pour entrer
+    el.querySelectorAll('[data-pick]').forEach((c) => {
+      c.onclick = () => { if (norm(H.sel) !== norm(c.dataset.pick)) { H.sel = c.dataset.pick; render(true); } };
+      c.ondblclick = () => openProject(c.dataset.pick);
+      c.onkeydown = (e) => { if (e.key === 'Enter') openProject(c.dataset.pick); };
+    });
     el.querySelectorAll('[data-wake]').forEach((b) => { b.onclick = async () => { const bot = bots.find((x) => x.id === b.dataset.wake); try { H.salts = await call('/api/salt', 'POST', { id: bot.id, patch: { awake: !bot.awake } }); say(bot.awake ? `${bot.name} s'endort.` : `${bot.name} est réveillé.`); } catch (er) { say(er.message, 'error'); } render(true); }; });
     el.querySelectorAll('[data-setup]').forEach((b) => { b.onclick = () => openPersona(b.dataset.setup); });
-    el.querySelectorAll('[data-talk]').forEach((b) => { b.onclick = () => ctx.talkTo(b.dataset.talk, list[0]?.dir || ''); });
+    el.querySelectorAll('[data-talk]').forEach((b) => { b.onclick = () => ctx.talkTo(b.dataset.talk, H.sel || list[0]?.dir || ''); });
   }
   document.addEventListener('mousedown', (e) => { if (H.drop && el?.isConnected && !e.target.closest('.h-search')) { H.drop = false; H.all = false; render(true); } });
   let busy = false;
   async function refresh() { if (busy) return; busy = true; try { await load(); render(); } finally { busy = false; } }
-  return { attach: (node) => { el = node; refresh(); }, render, refresh, reloadSalts: async () => { H.salts = await call('/api/salt').catch(() => H.salts); render(true); } };
+  return {
+    attach: (node) => { el = node; refresh(); }, render, refresh,
+    reloadSalts: async () => { H.salts = await call('/api/salt').catch(() => H.salts); render(true); },
+    preheatDir: preDir, setPreheat, loadPreheat: async () => { try { H.pre = (await call('/api/work/preheat')).preheat; } catch { /* serveur pas prêt */ } },
+  };
 }

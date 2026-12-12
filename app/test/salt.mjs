@@ -36,3 +36,14 @@ assert.deepEqual(p.threads.ses_1, { group: 'g1', bots: ['lea'] }); assert.equal(
 P.patchProject(db, 'D:\\neuf', { touch: true });
 assert.ok(P.listProjects(db).projects.some((x) => x.dir === 'D:\\neuf'), 'un projet inconnu est ajouté');
 console.log('  ✔ projets : nom, groupes, fils rangés et bots gardés à la sauvegarde de la liste');
+
+const PH = await import('../src/preheat.js');
+const { getSetting } = await import('../src/db.js');
+assert.equal(PH.getPreheat(db), null);
+PH.setPreheat(db, D);
+let r = PH.setPreheat(db, 'D:\\autre');
+assert.equal(r.preheat.dir, 'D:\\autre'); assert.equal(r.previous.dir, D, 'un seul projet : activer ailleurs retire l’ancien');
+assert.equal(String(getSetting(db, 'engine.autoload', 0)), '1');
+r = PH.setPreheat(db, '');
+assert.equal(r.preheat, null); assert.equal(String(getSetting(db, 'engine.autoload', 1)), '0');
+console.log('  ✔ pré-chauffe : un seul projet, coupée partout d’un coup');

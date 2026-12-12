@@ -14,6 +14,7 @@ const ROLE = {
   lea: 'Amie pour discuter',
   hal: 'Constats froids et exacts',
 };
+const TALK_DEF = { hal: 0, concis: 1, leo: 3, lea: 2, assistant: 1 }; // bavardage par défaut des caractères fournis
 const FACE = { assistant: 'assistant', concis: 'assistant', leo: 'leo', lea: 'lea', hal: 'hal' };
 export const BRAINS = ['dialogue', 'mule']; // dialogue = Gemma (modèle de discussion), mule = Qwen coder (gros travaux)
 export const OUTPUTS = ['chat', 'notify', 'clipboard', 'file'];
@@ -134,7 +135,7 @@ export function listSalts(db) {
       mission: m.mission || '', face: m.face || FACE[p.id] || 'assistant', voice: m.voice || '', text: p.text,
       brain: cleanBlocks(m.blocks).find((x) => x.type === 'brain')?.p.model || (BRAINS.includes(m.brain) ? m.brain : 'dialogue'), mode: m.mode || 'auto', tools: m.tools || 'auto',
       hotkey: hk(m) || m.hotkey || '', output: OUTPUTS.includes(m.output) ? m.output : 'chat', blocks: cleanBlocks(m.blocks),
-      slot: SLOTS_OK.includes(m.slot) ? m.slot : '',
+      slot: SLOTS_OK.includes(m.slot) ? m.slot : '', talk: [0, 1, 2, 3].includes(m.talk) ? m.talk : (TALK_DEF[p.id] ?? 2),
       awake: m.awake !== undefined ? !!m.awake : p.id === active, speaking: p.id === active,
     };
   }).map((b) => {
@@ -152,6 +153,7 @@ export function patchSalt(db, id, patch = {}) {
   if (BRAINS.includes(patch.brain)) m.brain = patch.brain;
   if (OUTPUTS.includes(patch.output)) m.output = patch.output;
   if (typeof patch.awake === 'boolean') m.awake = patch.awake;
+  if ([0, 1, 2, 3].includes(patch.talk)) m.talk = patch.talk; // bavardage en groupe : 0 réservé … 3 bavard
   if (Array.isArray(patch.blocks)) m.blocks = cleanBlocks(patch.blocks);
   if (patch.links && typeof patch.links === 'object') { m.links = { ...(m.links || {}) }; for (const k of ['daemon', 'online']) if (typeof patch.links[k] === 'boolean') m.links[k] = patch.links[k]; }
   if (typeof patch.slot === 'string' && (patch.slot === '' || SLOTS_OK.includes(patch.slot))) { // une place n'appartient qu'à un SALT

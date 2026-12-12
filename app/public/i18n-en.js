@@ -1653,7 +1653,26 @@ export const PAIRS = [["rangé","parked"],
 ["Voir le message d'origine","See the original message"],
 ["Ne plus répondre à ce message","Stop replying to this message"],
 ["Répondre à ce message (tu peux aussi sélectionner un bout de texte pour ne citer que lui)","Reply to this message (you can also select part of it to quote just that)"],
-["Message d’origine introuvable (fermé, ou plus ancien que ce qui est chargé).","Original message not found (closed, or older than what is loaded)."]
+["Message d’origine introuvable (fermé, ou plus ancien que ce qui est chargé).","Original message not found (closed, or older than what is loaded)."],
+["🎭 Salon","🎭 Room"],
+["🎭 Salon de ce fil","🎭 This thread's room"],
+["Ambiance","Mood"],
+["Calme","Calm"],
+["Normal","Normal"],
+["Animé","Lively"],
+["Consigne du salon","Room brief"],
+["Sujets à éviter","Topics to avoid"],
+["Ce projet, ailleurs","This project, elsewhere"],
+["Ouvert : les bots peuvent en reparler","Open: bots may talk about it"],
+["Discret : en termes vagues","Discreet: only vaguely"],
+["Privé : rien ne sort","Private: nothing leaves"],
+["Tu peux aussi le dire dans la discussion : « arrête de parler de… »","You can also say it in the chat: “stop talking about…”"],
+["En groupe","In a group"],
+["Réservé","Reserved"],
+["Bavard","Chatty"],
+["Son histoire","Its history"],
+["Pas encore de passé : son histoire s’écrit au fil des projets où il travaille.","No past yet: its history is written through the projects it works on."],
+["Ouvre d’abord un fil.","Open a thread first."]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

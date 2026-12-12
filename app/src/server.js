@@ -51,6 +51,7 @@ import { listProjects, saveProjects, patchProject, folderSize, revealFolder } fr
 import { listSalts, patchSalt, createSalt, deleteSalt, BLOCKS, SLOTS, TEMPLATES } from './salt.js';
 import { getPreheat, setPreheat } from './preheat.js';
 import { daemonState, setDaemon, syncDaemon, trySalt } from './saltd.js';
+import { prepTurn, nextSpeaker, journalOf } from './room.js';
 import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
 import { listShelf, shelve, restore, shelfState } from './shelf.js';
@@ -329,6 +330,10 @@ export function createServer(db) {
       // ---- SALT : les bots du NEST (écran d'accueil)
       if (req.method === 'GET' && pathname === '/api/salt/blocks') { sendJson(res, 200, { blocks: BLOCKS, slots: SLOTS, templates: TEMPLATES.map(({ id, name, face, role, pitch, blocks }) => ({ id, name, face, role, pitch, blocks: blocks.map((b) => b.type) })) }); return; }
       // ---- démon des SALT (raccourcis globaux, touche d'appel) et essai d'un SALT sur un texte
+      // ---- salon à plusieurs bots : note cachée + journal à chaque tour, meneur après une réponse, journal d'un bot
+      if (req.method === 'POST' && pathname === '/api/room/prep') { sendJson(res, 200, prepTurn(db, await readBody(req))); return; }
+      if (req.method === 'POST' && pathname === '/api/room/next') { sendJson(res, 200, await nextSpeaker(db, await readBody(req), engineChat)); return; }
+      if (req.method === 'GET' && pathname === '/api/bots/journal') { sendJson(res, 200, { journal: journalOf(db, String(url.searchParams.get('bot') || ''), { all: true }) }); return; }
       if (pathname === '/api/saltd') {
         if (req.method === 'GET') { sendJson(res, 200, daemonState(db)); return; }
         if (req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, await setDaemon(db, { leader: b.leader })); return; }

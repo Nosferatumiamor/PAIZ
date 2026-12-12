@@ -6,7 +6,7 @@ import { initMemory } from '/memory.js';
 import { initHome, switchHtml } from '/home.js';
 import { initSaltCard } from '/saltcard.js';
 import { getLang, setLang } from '/i18n.js';
-import { parseQuote, stripNote, quoteBlock, parseMentions, botOfMsg, tagMsgs, botsInThread, multiNote, turnText } from '/reply.js';
+import { parseQuote, stripNote, quoteBlock, parseMentions, botOfMsg, tagMsgs, botsInThread, turnText, isTurn, reactsOf, addReacts, avoidAsk } from '/reply.js';
 import { mountToolBudget, chooseToolProfile } from '/toolbudget.js';
 import { blip, blipSettings, setBlipSettings, VOICES, stopBlips, voiceKeyFor, setVoiceFor } from '/blips.js';
 // Une image jointe est ramenée à 1024 px sur son plus grand côté (JPEG) : un modèle de vision la découpe en morceaux,
@@ -120,7 +120,7 @@ async function loadMessages() {
   if (!S.hiddenFor || S.hiddenFor !== id) { S.hidden = loadHidden(id); S.hiddenFor = id; }
   S.msgs = all.map(fromApi).filter(Boolean);
   if (S.pendBot) tagMsgs(S.msgs, S.pendBot.at, S.pendBot.bot);
-  S.multi = botsInThread(S.msgs).length > 1;
+  S.multi = botsInThread(S.msgs).length > 1; renderCast();
   const idle = [...all].reverse().find((m) => m.type === 'idle');
   S.lastOutcome = idle?.outcome || null;
   renderChat(true);
@@ -135,7 +135,8 @@ function onEvent(ev) {
     case 'session.execution.started': S.busy = true; S.execStart = Date.now(); S.lastOutcome = null; renderControls(); break;
     case 'session.execution.succeeded': case 'session.execution.failed': case 'session.execution.interrupted':
       S.busy = false; S.lastOutcome = ev.type.split('.').pop(); mood(S.lastOutcome === 'succeeded' ? 'souriant' : 'mecontent'); renderControls(); loadMessages(); refreshSessions(); renderQueue();
-      if (S.lastOutcome === 'succeeded' && (S.queue[S.cur] || []).length) setTimeout(flushQueue, 400); break;
+      if (S.lastOutcome === 'succeeded' && (S.queue[S.cur] || []).length) setTimeout(flushQueue, 400);
+      else if (S.lastOutcome === 'succeeded') setTimeout(() => meneur(d.sessionID), 900); break;
     case 'session.step.started': { const m = asst(d.assistantMessageID); m.t0 ||= Date.now(); renderChat(); break; }
     case 'session.text.started': { const m = asst(d.assistantMessageID); m.parts.push({ k: 'text', text: '', ord: d.ordinal }); renderChat(); break; }
     case 'session.text.delta': { const m = asst(d.assistantMessageID); let p = m.parts.findLast((x) => x.k === 'text' && x.ord === d.ordinal); if (!p) { p = { k: 'text', text: '', ord: d.ordinal }; m.parts.push(p); } p.text += d.delta; renderChat(); break; }
@@ -171,11 +172,11 @@ function frame() {
     </aside>
     <section class="work-main">
       <div class="work-head" id="w-head"></div>
-      <div class="work-chat-wrap" id="w-wrap"><button class="w-face" id="w-face" title="Caractère du modèle : changer de caractère ou de visage"><img id="w-face-img" alt=""></button><button class="btn small w-todo" id="w-todo" title="Bloc-notes du projet : les idées à ne pas oublier">📝 To-do</button><button class="btn small w-todo w-memb" id="w-mem" title="Mémoire : ce que les assistants retiennent du projet et de toi">🧠 Mémoire</button><button class="btn small w-todo w-tbb" id="w-tbbtn" title="Outils de l'agent : profils d'usage (discussion, code, recherche…) et allègement du prompt">⚖ Outils</button><div class="work-chat" id="w-chat"></div><div class="w-prev hidden" id="w-prev"></div><div class="w-start hidden" id="w-start"></div><div class="w-test hidden" id="w-test"></div><div class="w-hint hidden" id="w-hint">Sélectionne un projet et une session.</div><button class="btn primary w-down hidden" id="w-down">↓ nouveau texte</button></div>
+      <div class="work-chat-wrap" id="w-wrap"><button class="w-face" id="w-face" title="Caractère du modèle : changer de caractère ou de visage"><img id="w-face-img" alt=""></button><button class="btn small w-todo" id="w-todo" title="Bloc-notes du projet : les idées à ne pas oublier">📝 To-do</button><button class="btn small w-todo w-memb" id="w-mem" title="Mémoire : ce que les assistants retiennent du projet et de toi">🧠 Mémoire</button><div class="w-cast" id="w-cast"></div><button class="btn small w-todo w-tbb" id="w-tbbtn" title="Outils de l'agent : profils d'usage (discussion, code, recherche…) et allègement du prompt">⚖ Outils</button><div class="work-chat" id="w-chat"></div><div class="w-prev hidden" id="w-prev"></div><div class="w-start hidden" id="w-start"></div><div class="w-test hidden" id="w-test"></div><div class="w-hint hidden" id="w-hint">Sélectionne un projet et une session.</div><button class="btn primary w-down hidden" id="w-down">↓ nouveau texte</button></div>
       <div class="w-planbar hidden" id="w-planbar"></div>
       <div class="work-bar" id="w-bar"></div>
       <div class="work-controls" id="w-controls"></div>
-      <div class="work-compose"><div class="w-cbox" id="w-drop"><div class="w-reply" id="w-reply" hidden></div><div class="w-at" id="w-at" hidden></div><div class="w-q" id="w-q"></div><div class="w-thumbs" id="w-thumbs"></div><textarea class="input" id="w-text" rows="2" placeholder="Message… (glisse des images ici, ou colle-les)"></textarea><div class="w-cbar"><button class="btn small" id="w-img" title="Joindre des images">🖼 Image</button><button class="btn small" id="w-qtask" title="Mettre ce texte dans la file des tâches du gros modèle local au lieu de le poser dans la discussion">📋 En tâche</button><button class="btn small" id="w-qplan" title="Faire rédiger un plan par un modèle à partir de cette discussion (il arrive en brouillon dans la barre des tâches)">🗺 Plan</button><input type="file" id="w-file" accept="image/*" multiple hidden><span class="muted small">Entrée = envoyer · Maj+Entrée = nouvelle ligne</span></div></div><button class="btn primary big" id="w-send">Envoyer</button></div>
+      <div class="work-compose"><div class="w-cbox" id="w-drop"><div class="w-reply" id="w-reply" hidden></div><div class="w-at" id="w-at" hidden></div><div class="w-q" id="w-q"></div><div class="w-thumbs" id="w-thumbs"></div><textarea class="input" id="w-text" rows="2" placeholder="Message… (glisse des images ici, ou colle-les)"></textarea><div class="w-cbar"><button class="btn small" id="w-img" title="Joindre des images">🖼 Image</button><button class="btn small" id="w-qtask" title="Mettre ce texte dans la file des tâches du gros modèle local au lieu de le poser dans la discussion">📋 En tâche</button><button class="btn small" id="w-room" title="Salon : ambiance à plusieurs bots, consigne (ex. JDR), sujets à éviter">🎭 Salon</button><button class="btn small" id="w-qplan" title="Faire rédiger un plan par un modèle à partir de cette discussion (il arrive en brouillon dans la barre des tâches)">🗺 Plan</button><input type="file" id="w-file" accept="image/*" multiple hidden><span class="muted small">Entrée = envoyer · Maj+Entrée = nouvelle ligne</span></div></div><button class="btn primary big" id="w-send">Envoyer</button></div>
     </section>
     <div class="care-modal hidden" id="w-del"><div class="care-box"><button class="w-x" id="w-del-x" title="Annuler">✕</button><h2 id="w-del-h"></h2><p class="muted small" id="w-del-p"></p><div class="toolbar" style="justify-content:flex-end;margin-top:16px"><button class="btn big" id="w-del-trash">🗑 Jeter dans la corbeille</button><button class="btn danger big" id="w-del-erase">Effacer</button></div></div></div>
     <div class="care-modal hidden" id="w-per"><div class="care-box w-perbox"><button class="w-x" id="w-per-x" title="Fermer">✕</button><h2>Caractère du modèle</h2>
@@ -223,6 +224,7 @@ function frame() {
   $('#w-thumbs').addEventListener('click', (e) => { const b = e.target.closest('[data-rmf]'); if (b) { S.files.splice(Number(b.dataset.rmf), 1); renderThumbs(); } });
   $('#w-text').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } };
   mountMention(); mountQuotePick();
+  $('#w-room').onclick = (e) => openRoom(e.currentTarget);
   const chat = $('#w-chat');
   chat.addEventListener('scroll', () => {
     if (Date.now() - (S.progAt || 0) < 250) return; // défilement déclenché par PAIZ : ne change pas l'intention de l'utilisateur
@@ -237,6 +239,7 @@ function frame() {
     const rb = e.target.closest('[data-run]'); if (rb) { const rm = S.msgs.find((q) => q.id === rb.closest('.w-msg').dataset.id); const t = rm && runnables(rm)[Number(rb.dataset.run)]; if (t) runFile(t.file); return; }
     const pb = e.target.closest('[data-prev]'); if (pb) { const pm = S.msgs.find((q) => q.id === pb.closest('.w-msg').dataset.id); if (pm) openPreview(pm, Number(pb.dataset.prev)); return; }
     const rp = e.target.closest('[data-reply]'); if (rp) { const rm = S.msgs.find((q) => q.id === rp.closest('.w-msg').dataset.id); if (rm) startReply(rm, rm.parts.filter((p) => p.k === 'text').map((p) => p.text).join('\n\n')); return; }
+    const av = e.target.closest('.w-av'); if (av) { const am = S.msgs.find((q) => q.id === av.closest('.w-msg').dataset.id); const ab = am && botOfMsg(am.id); if (ab) CARD.open(ab); return; }
     const jp = e.target.closest('[data-jump]'); if (jp) { jumpTo(jp.dataset.jump, jp.closest('.w-msg')); return; }
     const b = e.target.closest('[data-copy]'); if (!b) return;
     copyText(b.dataset.copy === 'msg' ? S.msgs.find((m) => m.id === b.closest('.w-msg').dataset.id)?.parts.filter((p) => p.k === 'text').map((p) => p.text).join('\n\n') || '' : b.closest('.w-para').dataset.raw);
@@ -386,7 +389,7 @@ root.addEventListener('dblclick', (e) => {
 const curDir = () => sessionDir() || S.proj || '';
 const metaOf = (d) => S.meta.get(normDir(d)) || {};
 function setMeta(list) { if (Array.isArray(list)) S.meta = new Map(list.map((p) => [normDir(p.dir), p])); }
-async function patchMeta(dir, patch) { try { const r = await call('/api/work/projects/meta', 'POST', { dir, ...patch }); setMeta(r.projects); } catch (e) { say(e.message, 'error'); } renderList(); }
+async function patchMeta(dir, patch) { try { const r = await call('/api/work/projects/meta', 'POST', { dir, ...patch }); setMeta(r.projects); } catch (e) { say(e.message, 'error'); } renderList(); renderCast(); }
 const gOpen = (() => { try { return JSON.parse(localStorage.getItem('paiz.gopen') || '{}') || {}; } catch { return {}; } })();
 const setGOpen = (k, v) => { gOpen[k] = v; try { localStorage.setItem('paiz.gopen', JSON.stringify(gOpen)); } catch { /* ok */ } };
 function renderList() {
@@ -551,10 +554,24 @@ function syncPrev() {
 // bots qu'on peut appeler par @nom : les caractères (sauf « aucun »), nom sans la parenthèse
 const botList = () => (S.per?.profiles || []).filter((p) => p.id !== 'aucun').map((p) => ({ id: p.id, name: p.name.replace(/\s*\(.*\)\s*$/, '') }));
 const botName = (id) => botList().find((b) => b.id === id)?.name || id;
-function msgHtml(m) {
-  let quote = null; let who = '';
+// couleur stable par bot, pour son nom (comme dans un groupe WhatsApp)
+const BOTC = ['#f0a35e', '#7cc7ff', '#b49bff', '#7fe0a8', '#ff8fb1', '#ffd166', '#5fd4d0', '#e9a0ff'];
+const botColor = (id) => BOTC[[...String(id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % BOTC.length];
+const groupView = () => S.multi || (S.cur && curDir() ? presentIn(curDir(), S.cur).length > 1 : false);
+function msgHtml(m, prev) {
+  let quote = null; let who = ''; let avc = '';
+  if (m.role === 'user' && isTurn(m.parts[0]?.text)) return `<div class="w-msg w-turn" data-id="${esc(m.id)}">${esc(stripNote(m.parts[0].text))}</div>`;
   if (m.role === 'user' && m.parts[0]?.k === 'text') { const t = stripNote(m.parts[0].text); quote = parseQuote(t); m = { ...m, parts: [{ k: 'text', text: quote ? quote.rest : t }, ...m.parts.slice(1)] }; }
-  if (m.role === 'assistant' && S.multi) { const b = botOfMsg(m.id); if (b) who = `<div class="w-who"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="">${esc(botName(b))}</div>`; }
+  if (m.role === 'assistant' && groupView()) { // avatar à gauche et nom en tête ; pas répétés quand le même bot enchaîne
+    const b = botOfMsg(m.id);
+    if (b) {
+      const same = prev?.role === 'assistant' && botOfMsg(prev.id) === b;
+      avc = same ? ' has-av cont' : ' has-av';
+      who = same ? '' : `<img class="w-av" src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" title="${esc(botName(b))}"><div class="w-who" style="--bc:${botColor(b)}">${esc(botName(b))}</div>`;
+    }
+  }
+  const rx = m.role === 'assistant' ? reactsOf(m.id) : [];
+  const rhtml = rx.length ? `<div class="w-reacts">${rx.map((r) => `<span title="${esc(botName(r.bot))}"><img src="/v2/faces/${esc(faceOf(r.bot))}-normal.webp" alt="">${esc(r.emoji)}</span>`).join('')}</div>` : '';
   const qhtml = quote ? `<button class="w-quote" data-jump="${esc(quote.snippet.slice(0, 80))}" title="Aller au message cité"><b>↩ ${esc(quote.who)}</b><span>${esc(quote.snippet.length > 220 ? quote.snippet.slice(0, 220) + '…' : quote.snippet)}</span></button>` : '';
   const body = m.parts.map((p) => {
     if (p.k === 'tool') return toolLine(p);
@@ -576,7 +593,7 @@ function msgHtml(m) {
   const tkBtns = tk.map((t, i) => `<button class="btn small w-pvbtn" data-mktask="${i}" title="Crée ce brouillon dans la barre des tâches : tu le relis, tu choisis le modèle, puis tu lances">📝 Créer le brouillon : ${esc(t.title.length > 40 ? t.title.slice(0, 39) + '…' : t.title)}</button>`).join('');
   const rnBtns = tkBtns + rn.map((t, i) => `<button class="btn small w-pvbtn" data-run="${i}" title="${S.running.has(runKey(t.file)) ? 'Fermer le programme' : 'Exécuter ce script (fenêtre séparée)'}">${S.running.has(runKey(t.file)) ? '■ Arrêter' : '▶ Lancer'}${rn.length > 1 || pv.length ? ' ' + esc(base(t.file)) : ''}</button>`).join('');
   const pvBtns = pv.map((t, i) => `<button class="btn small w-pvbtn" data-prev="${i}" title="Ouvrir ${esc(t.title)} dans un onglet à côté de la conversation">▶ ${pv.length > 1 ? 'Preview : ' + esc(t.title) : 'Open preview'}</button>`).join('');
-  return `<div class="w-msg ${m.role}${live ? ' live' : ''}" data-id="${esc(m.id)}">${live ? '' : '<button class="w-x" data-act="hide" title="Fermer ce message">✕</button>'}${who}${qhtml}${m.nfiles ? `<div class="muted small">🖼 ${m.nfiles} image(s) jointe(s)</div>` : ''}${body || (live ? '<span class="muted">…</span>' : '')}${m.error ? `<div class="w-err">${esc(/interrupted/i.test(m.error) ? 'Interrompu' : m.error)}</div>` : ''}${(hasText || dur || pvBtns || rnBtns) && !live ? `<div class="w-mc">${hasText ? '<button class="btn small" data-reply="1" title="Répondre à ce message (tu peux aussi sélectionner un bout de texte pour ne citer que lui)">↩ Répondre</button><button class="btn small" data-copy="msg">Copier</button>' : ''}${pvBtns}${rnBtns}${hasText && m.role === 'assistant' ? '<button class="btn small" data-tomem="1" title="Faire retenir ce message par la mémoire du projet">🧠 Retenir</button><button class="btn small" data-tonote="1" title="Noter ce message dans la To-do du projet">📝 Noter</button><button class="btn small" data-totask="1" title="Envoyer ce texte comme cahier des charges au gros modèle local (file des tâches)">📋 En file</button>' : ''}${dur}${mdl}</div>` : ''}</div>`;
+  return `<div class="w-msg ${m.role}${live ? ' live' : ''}${avc}" data-id="${esc(m.id)}">${live ? '' : '<button class="w-x" data-act="hide" title="Fermer ce message">✕</button>'}${who}${qhtml}${m.nfiles ? `<div class="muted small">🖼 ${m.nfiles} image(s) jointe(s)</div>` : ''}${body || (live ? '<span class="muted">…</span>' : '')}${rhtml}${m.error ? `<div class="w-err">${esc(/interrupted/i.test(m.error) ? 'Interrompu' : m.error)}</div>` : ''}${(hasText || dur || pvBtns || rnBtns) && !live ? `<div class="w-mc">${hasText ? '<button class="btn small" data-reply="1" title="Répondre à ce message (tu peux aussi sélectionner un bout de texte pour ne citer que lui)">↩ Répondre</button><button class="btn small" data-copy="msg">Copier</button>' : ''}${pvBtns}${rnBtns}${hasText && m.role === 'assistant' ? '<button class="btn small" data-tomem="1" title="Faire retenir ce message par la mémoire du projet">🧠 Retenir</button><button class="btn small" data-tonote="1" title="Noter ce message dans la To-do du projet">📝 Noter</button><button class="btn small" data-totask="1" title="Envoyer ce texte comme cahier des charges au gros modèle local (file des tâches)">📋 En file</button>' : ''}${dur}${mdl}</div>` : ''}</div>`;
 }
 let raf = 0;
 // Aperçu en direct : OpenCode ne publie le texte d'une étape qu'une fois l'étape finie ; le relais, lui, voit les mots arriver du moteur.
@@ -586,11 +603,16 @@ function renderLive() {
   let el = chat.querySelector('.w-msg.pv');
   const lv = S.live;
   if (!lv || (!lv.text && !lv.tool)) { if (el) el.remove(); S.liveSaid = 0; S.liveHead = ''; return; }
+  // le vrai message arrive déjà en direct avec le même texte : pas d'aperçu en double
+  const real = [...S.msgs].reverse().find((m) => m.role === 'assistant' && !m.done);
+  const realText = real ? real.parts.filter((p) => p.k === 'text').map((p) => p.text).join('') : '';
+  const dupe = lv.text && realText.trim() && lv.text.trim().slice(0, 30) === realText.trim().slice(0, 30);
   // bips au rythme de l'aperçu : c'est lui qui montre les mots pendant l'écriture (le vrai message n'arrive qu'en fin d'étape)
   if (lv.text) {
     if (!lv.text.startsWith(S.liveHead || '')) S.liveSaid = 0; // nouvelle étape : l'aperçu repart de zéro
     if (lv.text.length > (S.liveSaid || 0)) { blip(lv.text.slice(S.liveSaid || 0), S.per?.active); S.liveSaid = lv.text.length; S.liveHead = lv.text.slice(0, 24); S.liveAt = Date.now(); }
   }
+  if (dupe) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.className = 'w-msg assistant live pv'; chat.appendChild(el); }
   const body = lv.text ? para(lv.text).map((q) => (q.code ? `<div class="w-para"><pre>${esc(q.raw.replace(/^```\w*\n?|```$/g, ''))}</pre></div>` : `<div class="w-para"><p>${inline(q.raw).replace(/\n/g, '<br>')}</p></div>`)).join('') : '';
   const html = `${body}${lv.tool ? `<div class="muted small">⏳ prépare l'outil <b>${esc(lv.tool)}</b>…</div>` : ''}<div class="muted small">writing…</div>`;
@@ -622,6 +644,94 @@ function speakGrowth() {
     });
   });
   if (S.msgs.length) S.seedNext = false;
+}
+// ---- salon : réglages du fil (ambiance, consigne, sujets à éviter) et meneur
+const roomOf = (dir, sid) => metaOf(dir).threads?.[sid]?.room || {};
+// présents dans le salon : bots posés sur le projet, invités dans le fil, ou qui y ont déjà parlé (sauf ceux qu'on a fait sortir)
+// ordre des bots du salon (colonne de droite) : celui du haut a le focus et répond quand on ne vise personne
+function castOf(dir, sid) {
+  const pres = presentIn(dir, sid); const order = (roomOf(dir, sid).order || []).filter((b) => pres.includes(b));
+  const rest = pres.filter((b) => !order.includes(b)).sort((a, b) => (a === S.per?.active ? -1 : b === S.per?.active ? 1 : 0));
+  return [...order, ...rest];
+}
+function setFocus(dir, sid, bot) { const c = castOf(dir, sid).filter((b) => b !== bot); patchMeta(dir, { thread: { sid, room: { order: [bot, ...c] } } }); }
+function renderCast() {
+  const el = $('#w-cast'); if (!el) return;
+  const dir = curDir(); const sid = S.cur; const cast = dir && sid ? castOf(dir, sid) : [];
+  if (cast.length < 2) { el.innerHTML = ''; el.hidden = true; $('#w-face')?.classList.remove('hidden'); return; }
+  el.hidden = false; $('#w-face')?.classList.add('hidden'); // à plusieurs, la pile remplace le grand visage
+  const sig = cast.join(',') + '|' + S.per?.active; if (el.dataset.sig === sig) return; el.dataset.sig = sig;
+  el.innerHTML = cast.map((b, i) => `<button class="w-castb ${i === 0 ? 'focus' : ''}" data-cast="${esc(b)}" title="${esc(botName(b))}${i === 0 ? ' · a le focus : répond quand tu ne vises personne · clic : sa fiche' : ' · clic : lui donner le focus · glisser : changer l’ordre'}"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false"><span>${esc(botName(b))}</span></button>`).join('') + '<button class="w-castadd" id="w-castadd" title="Inviter ou faire sortir des bots (🎭 Salon)">＋</button>';
+  el.querySelector('#w-castadd').onclick = (e) => openRoom(e.currentTarget);
+  el.querySelectorAll('[data-cast]').forEach((b) => {
+    b.onpointerdown = (e) => { // glisser verticalement pour réordonner ; un simple clic donne le focus
+      e.preventDefault(); const y0 = e.clientY; let moved = false; const h = b.offsetHeight + 6;
+      const mv = (ev) => { const dy = ev.clientY - y0; if (Math.abs(dy) > 5) moved = true; if (moved) { b.style.transform = `translateY(${dy}px)`; b.classList.add('drag'); } };
+      const up = (ev) => {
+        removeEventListener('pointermove', mv); removeEventListener('pointerup', up); b.style.transform = ''; b.classList.remove('drag');
+        const id = b.dataset.cast; const list = castOf(dir, sid);
+        if (!moved) { if (list[0] !== id) { setFocus(dir, sid, id); useBot(id); } else CARD.open(id); return; } // clic sur celui du haut : sa fiche
+        const from = list.indexOf(id); const to = Math.max(0, Math.min(list.length - 1, from + Math.round((ev.clientY - y0) / h)));
+        list.splice(from, 1); list.splice(to, 0, id);
+        patchMeta(dir, { thread: { sid, room: { order: list } } }); useBot(list[0]);
+      };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    };
+  });
+}
+function presentIn(dir, sid) {
+  const th = metaOf(dir).threads?.[sid] || {}; const left = new Set(th.left || []); const known = new Set(botList().map((b) => b.id));
+  return [...new Set([...(metaOf(dir).bots || []), ...(th.bots || []), ...botsInThread(S.msgs)])].filter((b) => known.has(b) && !left.has(b));
+}
+const MOOD = { calme: { cap: 0, hour: 0 }, normal: { cap: 1, hour: 6 }, anime: { cap: 2, hour: 12 } };
+async function meneur(sid) {
+  if (sid !== S.cur || S.busy) return;
+  const dir = sessionDir(); if (!dir) return;
+  const room = roomOf(dir, sid); const mood = MOOD[room.mood] ? room.mood : 'calme'; const lim = MOOD[mood];
+  if (!lim.cap) return;
+  await loadMessages();
+  const present = presentIn(dir, sid);
+  if (present.length < 2) return;
+  const t = (S.turn ||= { autos: 0, focus: '', locked: false });
+  const log = ((S.autoLog ||= {})[sid] ||= []).filter((x) => Date.now() - x < 3600000); S.autoLog[sid] = log;
+  const canSpeak = t.autos < lim.cap && log.length < lim.hour && !(t.locked && mood === 'normal');
+  const lastA = [...S.msgs].reverse().find((m) => m.role === 'assistant');
+  const msgs = S.msgs.slice(-8).filter((m) => !(m.role === 'user' && isTurn(m.parts[0]?.text))).map((m) => ({ who: m.role === 'user' ? 'user' : (botOfMsg(m.id) || S.per?.active || ''), text: stripNote(parseQuote(m.parts.filter((p) => p.k === 'text').map((p) => p.text).join(' '))?.rest ?? m.parts.filter((p) => p.k === 'text').map((p) => p.text).join(' ')) }));
+  let r; try { r = await call('/api/room/next', 'POST', { msgs, present, focus: t.focus, locked: t.locked, room }); } catch { return; }
+  if (lastA && r.reactions?.length) { addReacts(lastA.id, r.reactions); renderChat(true); }
+  if (!r.next || !canSpeak || sid !== S.cur || S.busy) return;
+  t.autos++; log.push(Date.now());
+  if (await useBot(r.next)) await sendNow(turnText(botName(r.next), r.why || 'tu as quelque chose de neuf à apporter'), [], false);
+}
+// le panneau 🎭 Salon : ambiance, consigne, sujets à éviter par bot, confidentialité du projet
+function openRoom(btn) {
+  document.querySelector('.w-roompop')?.remove();
+  const dir = curDir(); const sid = S.cur; if (!dir || !sid) { say('Ouvre d’abord un fil.'); return; }
+  const room = roomOf(dir, sid); const bots = [...new Set([...presentIn(dir, sid), S.per?.active].filter(Boolean))];
+  const pv = metaOf(dir).privacy || 'ouvert';
+  const el = document.createElement('div'); el.className = 'w-roompop';
+  el.innerHTML = `<h4>🎭 Salon de ce fil</h4>
+    <div class="w-rrow"><b>Ambiance</b>${[['calme', 'Calme', 'Seul le bot visé répond'], ['normal', 'Normal', 'Un autre peut ajouter une réplique, s’il a du neuf ; réactions'], ['anime', 'Animé', 'Jusqu’à deux répliques spontanées']].map(([k, l, d]) => `<button class="w-rmood ${(room.mood || 'calme') === k ? 'on' : ''}" data-mood="${k}" title="${esc(d)}">${l}</button>`).join('')}</div>
+    <div class="w-rrow"><b>Présents</b>${botList().map((b) => `<button class="w-rbot ${bots.includes(b.id) ? 'on' : ''}" data-rbot="${esc(b.id)}" title="${bots.includes(b.id) ? 'Faire sortir' : 'Inviter'} ${esc(b.name)}"><img src="/v2/faces/${esc(faceOf(b.id))}-normal.webp" alt="">${esc(b.name)}</button>`).join('')}</div>
+    <label class="w-rrow col"><b>Consigne du salon</b><textarea class="input" id="w-rbrief" rows="3" placeholder="Ex. : partie de JDR médiéval. Chaque bot joue un personnage et parle en son nom ; aparté hors-jeu seulement entre (HRP).">${esc(room.brief || '')}</textarea></label>
+    <div class="w-rrow col"><b>Sujets à éviter</b>${bots.map((b) => `<label class="w-ravoid"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="">${esc(botName(b))}<input class="input" data-avoid="${esc(b)}" value="${esc(room.avoid?.[b] || '')}" placeholder="rien"></label>`).join('')}<small class="muted">Tu peux aussi le dire dans la discussion : « arrête de parler de… »</small></div>
+    <label class="w-rrow"><b>Ce projet, ailleurs</b><select class="input" id="w-rpriv"><option value="ouvert" ${pv === 'ouvert' ? 'selected' : ''}>Ouvert : les bots peuvent en reparler</option><option value="discret" ${pv === 'discret' ? 'selected' : ''}>Discret : en termes vagues</option><option value="prive" ${pv === 'prive' ? 'selected' : ''}>Privé : rien ne sort</option></select></label>
+    <div class="w-rrow end"><button class="btn small ghost" id="w-rx">Annuler</button><button class="btn small primary" id="w-rok">Enregistrer</button></div>`;
+  document.body.appendChild(el);
+  const r = btn.getBoundingClientRect(); el.style.left = `${Math.max(8, Math.min(innerWidth - 440, r.left))}px`; el.style.bottom = `${innerHeight - r.top + 8}px`;
+  let mood = room.mood || 'calme';
+  el.querySelectorAll('[data-mood]').forEach((b) => { b.onclick = () => { mood = b.dataset.mood; el.querySelectorAll('[data-mood]').forEach((x) => x.classList.toggle('on', x === b)); }; });
+  const inv = new Set(bots);
+  el.querySelectorAll('[data-rbot]').forEach((b) => { b.onclick = () => { const id = b.dataset.rbot; if (inv.has(id)) inv.delete(id); else inv.add(id); b.classList.toggle('on', inv.has(id)); }; });
+  el.querySelector('#w-rx').onclick = () => el.remove();
+  el.querySelector('#w-rok').onclick = async () => {
+    const avoid = {}; el.querySelectorAll('[data-avoid]').forEach((i) => { avoid[i.dataset.avoid] = i.value; });
+    const pr = el.querySelector('#w-rpriv').value; el.remove();
+    await patchMeta(dir, { thread: { sid, room: { mood, brief: el.querySelector('#w-rbrief').value, avoid } }, ...(pr !== pv ? { privacy: pr } : {}) });
+    for (const b of inv) if (!bots.includes(b)) await patchMeta(dir, { thread: { sid, addBot: b } });
+    for (const b of bots) if (!inv.has(b)) await patchMeta(dir, { thread: { sid, removeBot: b } });
+    say(`Salon : ${mood === 'calme' ? 'calme' : mood === 'normal' ? 'normal' : 'animé'}.`);
+  };
 }
 // ---- répondre à un message : extrait cité au-dessus de la saisie
 function startReply(m, snippet) {
@@ -708,7 +818,7 @@ function renderChat(force) {
       const n = (seen.get(sig) || 0) + 1; seen.set(sig, n); q.hkey = `${sig}#${n}`;
     }
     S.msgs.forEach((m, i) => {
-      const html = msgHtml(m);
+      const html = msgHtml(m, S.msgs[i - 1]);
       if (S.rendered[i] === html && chat.children[i]) return;
       S.rendered[i] = html;
       if (chat.children[i]) { chat.children[i].insertAdjacentHTML('afterend', html); chat.children[i].remove(); } else chat.insertAdjacentHTML('beforeend', html);
@@ -741,7 +851,7 @@ function renderHead() {
   if (html !== S.headSig) {
     S.headSig = html; $('#w-head').innerHTML = html; TB?.refreshTodo?.();
     $('#w-pergear').onclick = () => openPersona(); paintFace();
-    if ($('#w-face')) $('#w-face').onclick = () => openPersona();
+    if ($('#w-face')) $('#w-face').onclick = () => CARD.open(S.per?.active || 'assistant'); // la fiche SALT (nouvelle), plus l'ancienne
     $('#w-vol').oninput = (e) => { const v = Number(e.target.value) / 100; setBlipSettings({ vol: v }); const i = e.target.parentElement.querySelector('i'); if (i) i.style.width = `${e.target.value}%`; };
     $('#w-vol').onchange = (e) => { if (!blipSettings().on) { setBlipSettings({ on: true }); renderHead(); } blip('Volume.', S.per?.active, true); };
     $('#w-eye').onclick = async () => { const nx = { live: 'demand', demand: 'off', off: 'live' }[S.eye?.mode || 'demand']; try { S.eye = await call('/api/eye', 'POST', { mode: nx }); say({ live: 'Œil toujours prêt : il se charge maintenant (processeur, ~2,5 Go de RAM).', demand: 'Œil à la demande : chargé pour une image, déchargé après 10 min.', off: 'Œil éteint : les images ne seront pas vues.' }[nx]); } catch (e) { say(e.message, 'error'); } renderHead(); };
@@ -1037,7 +1147,7 @@ function autoRegister() {
   for (const x of S.sessions) { const d = x.location?.directory; if (d && !inTrash(d) && !S.projects.some((q) => normDir(q) === normDir(d))) { S.projects.push(d); ch = true; } }
   if (ch) saveProjects(S.projects);
 }
-function renderAll() { renderList(); renderHead(); renderChat(true); renderControls(); renderBar(); renderStart(); renderQueue(); renderTest(); }
+function renderAll() { renderCast(); renderList(); renderHead(); renderChat(true); renderControls(); renderBar(); renderStart(); renderQueue(); renderTest(); }
 
 // ------------------------------------------------------------------ actions
 async function refreshSessions() {
@@ -1101,7 +1211,16 @@ async function send(textArg) {
   if (typeof textArg !== 'string') {
     const pm = parseMentions(text, botList()); bots = pm.bots;
     if (!bots.length && S.reply?.bot) bots = [botList().find((b) => b.id === S.reply.bot)].filter(Boolean);
+    const cd = curDir(); const cast = cd && S.cur ? castOf(cd, S.cur) : [];
+    if (cast.length > 1) {
+      if (bots[0] && cast[0] !== bots[0].id) setFocus(cd, S.cur, bots[0].id); // celui qu'on vise prend le focus (en haut)
+      else if (!bots.length && cast[0] !== S.per?.active) await useBot(cast[0]); // personne de visé : c'est le focus qui répond
+    }
     if (pm.bots.length) text = pm.text.trim() || text;
+    // nouveau tour de l'utilisateur : le focus va au bot visé (verrouillé si @ ou citation), les répliques spontanées repartent de zéro
+    S.turn = { autos: 0, focus: bots[0]?.id || S.per?.active || '', locked: !!(bots.length || S.reply) };
+    const av = avoidAsk(text); const avBot = bots[0]?.id || S.reply?.bot || botOfMsg([...S.msgs].reverse().find((m) => m.role === 'assistant')?.id) || S.per?.active;
+    if (av && avBot && curDir() && S.cur) { const cur = roomOf(curDir(), S.cur).avoid?.[avBot]; patchMeta(curDir(), { thread: { sid: S.cur, room: { avoid: { [avBot]: cur ? `${cur} ; ${av}` : av } } } }); say(`${botName(avBot)} évitera désormais : ${av} (réglable dans 🎭 Salon).`); }
     if (S.reply) { text = quoteBlock(S.reply.who, S.reply.snippet) + text; S.reply = null; renderReply(); }
     after = bots.slice(1);
     if (bots[0] && !(S.cur && S.busy)) { const ok = await useBot(bots[0].id); if (!ok) return; }
@@ -1119,14 +1238,13 @@ async function send(textArg) {
 // fait parler ce bot (caractère actif) ; renvoie false si ça échoue
 async function useBot(id) {
   if (S.per?.active === id) return true;
-  try { S.per = await call('/api/work/persona', 'POST', { active: id }); S.headSig = ''; renderHead(); paintFace(); return true; } catch (e) { say(e.message, 'error'); return false; }
+  try { S.per = await call('/api/work/persona', 'POST', { active: id }); S.headSig = ''; renderHead(); paintFace(); renderCast(); return true; } catch (e) { say(e.message, 'error'); return false; }
 }
 async function sendNow(text, files, fromComposer) {
   const ta = $('#w-text');
   try {
     // fil à plusieurs bots : une note (jamais affichée) dit au modèle qui il est et que les autres réponses ne sont pas les siennes
-    const me = S.per?.active || ''; const others = botsInThread(S.msgs).filter((b) => b !== me).map(botName);
-    if (me && others.length) text += multiNote(botName(me), others);
+    const me = S.per?.active || '';
     S.pendBot = { bot: me, at: Date.now() };
     const id = await ensureSession(stripNote(text));
     if (S.afterBots?.length) {
@@ -1134,6 +1252,12 @@ async function sendNow(text, files, fromComposer) {
       S.afterBots = []; saveQueue(); S.qOpen = true;
     }
     S.stick = true;
+    // note cachée du salon (qui parle, consigne, sujets à évitér, souvenirs permis) + journal du bot, préparés par le serveur
+    if (me) {
+      const dir = sessionDir() || S.folder || '';
+      const others = [...new Set([...botsInThread(S.msgs), ...(metaOf(dir).threads?.[id]?.bots || [])])].filter((b) => b !== me);
+      try { const r = await call('/api/room/prep', 'POST', { bot: me, dir, sid: id, title: S.sessions.find((x) => x.id === id)?.title || '', others, room: roomOf(dir, id) }); text += r.note || ''; } catch { /* sans note : la réponse part quand même */ }
+    }
     S.msgs.push({ id: `tmp-${Date.now()}`, role: 'user', parts: [{ k: 'text', text }], done: true, nfiles: files.length });
     renderChat(true);
     if (fromComposer) { ta.value = ''; S.files = []; renderThumbs(); }

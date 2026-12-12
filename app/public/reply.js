@@ -5,7 +5,7 @@
 // - @Nom en tête du message : c'est ce bot qui répond (plusieurs @ = tour de table, chacun son tour).
 // - Chaque réponse retient quel bot l'a écrite (stockage local) : dans un fil à plusieurs, son visage et son nom s'affichent.
 const QHEAD = '> ↩ ';
-const NOTE_RE = /\n*⟦[^⟧]*⟧\s*$/; // note pour le modèle (qui parle, qui a parlé) : envoyée, jamais affichée
+const NOTE_RE = /\n*⟦[^⟧]*⟧/g; // notes pour le modèle (qui parle, consigne, souvenirs) : envoyées, jamais affichées
 
 export function parseQuote(text) {
   const t = String(text || '');
@@ -14,7 +14,7 @@ export function parseQuote(text) {
   while (i < lines.length && lines[i].startsWith('>')) { q.push(lines[i].replace(/^>\s?/, '')); i++; }
   return { who, snippet: q.join('\n').replace(/^«\s*|\s*»$/g, ''), rest: lines.slice(i).join('\n').replace(/^\n+/, '') };
 }
-export const stripNote = (text) => String(text || '').replace(NOTE_RE, '');
+export const stripNote = (text) => String(text || '').replace(NOTE_RE, '').trimEnd();
 export function quoteBlock(who, snippet) {
   const s = String(snippet || '').trim().replace(/\s+\n/g, '\n'); const short = s.length > 400 ? `${s.slice(0, 400)}…` : s;
   return `${QHEAD}${who}\n${short.split('\n').map((l, i, a) => `> ${i === 0 ? '« ' : ''}${l}${i === a.length - 1 ? ' »' : ''}`).join('\n')}\n\n`;
@@ -48,4 +48,19 @@ export function multiNote(me, others) {
   if (!others.length) return '';
   return `\n\n⟦Discussion à plusieurs bots. Tu es ${me}. Les réponses précédentes peuvent venir de ${others.join(', ')} : ce ne sont pas les tiennes, ne les reprends pas à ton compte. Réponds en ton nom, sans signer.⟧`;
 }
-export const turnText = (name) => `@${name}, à toi : ton avis sur ce qui vient d’être dit.`;
+export const turnText = (name, why = '') => `↪ ${name} prend la parole.${why ? `\n\n⟦Le meneur te donne la parole : ${why}. Sois bref, apporte du neuf, ne répète pas ce qui a été dit.⟧` : '\n\n⟦Tour de table : donne ton avis sur ce qui précède, en apportant du neuf.⟧'}`;
+export const isTurn = (text) => /^↪ /.test(String(text || ''));
+// réactions (emoji) posées par les bots sur un message : { [idMessage]: [{ bot, emoji }] }
+const RKEY = 'paiz.reacts';
+export function reactsOf(id) { try { return (JSON.parse(localStorage.getItem(RKEY) || '{}') || {})[id] || []; } catch { return []; } }
+export function addReacts(id, list) {
+  if (!id || !list?.length) return; let o = {}; try { o = JSON.parse(localStorage.getItem(RKEY) || '{}') || {}; } catch { o = {}; }
+  const cur = o[id] || []; for (const r of list) if (!cur.some((x) => x.bot === r.bot)) cur.push(r); o[id] = cur.slice(0, 8);
+  const ks = Object.keys(o); if (ks.length > 3000) for (const k of ks.slice(0, ks.length - 3000)) delete o[k];
+  localStorage.setItem(RKEY, JSON.stringify(o));
+}
+// « arrête de parler de X » : le sujet à éviter, ou ''
+export function avoidAsk(text) {
+  const m = String(text || '').match(/(?:arr[êe]te|cesse|[ée]vite)\s+de\s+(?:nous\s+|me\s+)?(?:parler|ramener|revenir sur|causer|bassiner avec)\s+(?:de\s+la\s+|de\s+l['’]|du\s+|des\s+|de\s+|avec\s+)?([^.!?\n]{2,60})/i);
+  return m ? m[1].trim().replace(/[,;:]+$/, '') : '';
+}

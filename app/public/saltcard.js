@@ -24,7 +24,7 @@ export function initSaltCard(ctx) {
   async function open(id) {
     try { cat ||= await call('/api/salt/blocks'); const all = await call('/api/salt'); bot = all.bots.find((b) => b.id === id); } catch (e) { say(e.message, 'error'); return; }
     if (!bot) { say('SALT introuvable.', 'error'); return; }
-    D = { name: bot.name, mission: bot.mission || '', text: bot.text || '', face: ctx.faceOf(bot.id), voice: ctx.voiceKeyFor(bot.id), awake: bot.awake, links: { ...(bot.links || { daemon: true, online: true }) }, slot: bot.slot || '', tryText: '', tryOut: null, blocks: bot.blocks.map((b) => ({ type: b.type, p: { ...b.p } })) };
+    D = { name: bot.name, mission: bot.mission || '', text: bot.text || '', face: ctx.faceOf(bot.id), voice: ctx.voiceKeyFor(bot.id), talk: bot.talk ?? 2, hist: null, awake: bot.awake, links: { ...(bot.links || { daemon: true, online: true }) }, slot: bot.slot || '', tryText: '', tryOut: null, blocks: bot.blocks.map((b) => ({ type: b.type, p: { ...b.p } })) };
     sel = D.blocks.length ? 0 : -1;
     ov?.remove(); ov = document.createElement('div'); ov.className = 'care-modal sc-ov'; document.body.appendChild(ov);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
@@ -72,6 +72,8 @@ export function initSaltCard(ctx) {
           <div class="sc-try"><b>Essayer</b><textarea class="input" id="sc-trytext" rows="3" placeholder="Colle un texte : le SALT le traite comme s'il venait d'une sélection (rien n'est copié ni collé).">${esc(D.tryText)}</textarea>
             <div class="sc-tryrow"><button class="btn small" id="sc-trygo">▶ Essayer</button><span class="muted small" id="sc-tryinfo">${D.tryOut ? esc(D.tryOut.info) : 'Avec les blocs tels qu’ils sont ici (enregistre d’abord si tu les as changés).'}</span></div>
             ${D.tryOut ? `<div class="sc-tryout ${D.tryOut.err ? 'err' : ''}">${esc(D.tryOut.text)}</div>` : ''}</div>
+          <div class="sc-voice"><label class="w-sel" title="En groupe : réservé = ne parle que si on le sollicite ; bavard = saute volontiers dans la discussion">En groupe <select class="input" id="sc-talk">${['Réservé', 'Discret', 'Normal', 'Bavard'].map((l, i) => `<option value="${i}" ${i === D.talk ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+          <div class="sc-try"><b>Son histoire</b><div class="sc-hist">${D.hist == null ? '<span class="muted">…</span>' : D.hist.length ? D.hist.slice(0, 30).map((e) => `<div><small>${new Date(e.at).toLocaleDateString('fr-FR')}</small><span>${esc(e.project)}${e.title ? ` · ${esc(e.title)}` : ''}${e.privacy === 'prive' ? ' 🔒' : e.privacy === 'discret' ? ' 🤫' : ''}</span></div>`).join('') : '<span class="muted">Pas encore de passé : son histoire s’écrit au fil des projets où il travaille.</span>'}</div></div>
           <div class="sc-voice"><label class="w-sel">Voix <select class="input" id="sc-voice">${Object.entries(ctx.VOICES).map(([k, v]) => `<option value="${k}" ${k === D.voice ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label><button class="btn small" id="sc-try">Écouter</button></div>
         </section>
         <section class="sc-mat"><h3>Métier <span class="muted small">${D.blocks.length}/${cat.slots} emplacements</span></h3>
@@ -91,6 +93,8 @@ export function initSaltCard(ctx) {
     $('#sc-awake').onclick = () => { keep(); D.awake = !D.awake; if (D.awake) D.links = { daemon: true, online: true }; paint(); };
     ov.querySelectorAll('[data-link]').forEach((b) => { b.onclick = () => { keep(); D.links[b.dataset.link] = !D.links[b.dataset.link]; paint(); }; });
     $('#sc-voice').onchange = (e) => { D.voice = e.target.value; };
+    $('#sc-talk').onchange = (e) => { D.talk = Number(e.target.value); };
+    if (D.hist == null) { D.hist = []; call(`/api/bots/journal?bot=${encodeURIComponent(bot.id)}`).then((r) => { D.hist = r.journal || []; keep(); paint(); }).catch(() => {}); }
     $('#sc-place').onchange = (e) => { D.slot = e.target.value; };
     $('#sc-trytext').oninput = (e) => { D.tryText = e.target.value; };
     $('#sc-trygo').onclick = async () => {
@@ -128,7 +132,7 @@ export function initSaltCard(ctx) {
       keep();
       try {
         if (!bot.builtin) await call('/api/work/persona', 'POST', { save: { id: bot.id, name: D.name, text: D.text } });
-        const r = await call('/api/salt', 'POST', { id: bot.id, patch: { mission: D.mission, face: D.face, voice: D.voice, awake: D.awake, links: D.links, blocks: D.blocks, slot: D.slot } });
+        const r = await call('/api/salt', 'POST', { id: bot.id, patch: { mission: D.mission, face: D.face, voice: D.voice, awake: D.awake, talk: D.talk, links: D.links, blocks: D.blocks, slot: D.slot } });
         const nb = r.bots.find((x) => x.id === bot.id);
         if (nb && ((nb.uses.daemon && !bot.uses?.daemon) || (nb.uses.online && !bot.uses?.online))) setTimeout(() => wakeNotice(nb, r.daemon, D.face), 250);
         ctx.setFace(bot.id, D.face); ctx.setVoiceFor(bot.id, D.voice);

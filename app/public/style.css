@@ -1311,3 +1311,44 @@ body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important
 .w-qpick { position: fixed; z-index: 90; box-shadow: 0 6px 16px rgba(0, 0, 0, .45); }
 .w-msg.w-flash { animation: w-flash 1.6s ease; }
 @keyframes w-flash { 0%, 40% { box-shadow: 0 0 0 2px var(--accent), 0 0 24px rgba(79, 216, 196, .35); } 100% { box-shadow: none; } }
+/* ---------- Salon : tours, réactions, panneau ---------- */
+.w-msg.w-turn { align-self: center; background: transparent; border: 0; box-shadow: none; padding: 2px 10px; font-size: 12px; color: var(--muted); font-style: italic; }
+.w-reacts { display: flex; gap: 6px; margin-top: 6px; }
+.w-reacts span { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px 2px 3px; border-radius: 999px; background: var(--panel-2, #18252d); border: 1px solid var(--border); font-size: 13px; }
+.w-reacts img { width: 18px; height: 18px; border-radius: 50%; }
+.w-roompop { position: fixed; z-index: 85; width: 430px; display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 18px 40px rgba(0, 0, 0, .55); }
+.w-roompop h4 { margin: 0; font: 800 15px/1.2 var(--display, sans-serif); }
+.w-rrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .w-rrow.col { flex-direction: column; align-items: stretch; } .w-rrow.end { justify-content: flex-end; }
+.w-rrow > b { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-right: 6px; }
+.w-rmood { appearance: none; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 12px; cursor: pointer; font: 700 12px/1.2 var(--sans, sans-serif); }
+.w-rmood.on { color: var(--text); border-color: var(--accent); background: rgba(79, 216, 196, .1); }
+.w-ravoid { display: flex; align-items: center; gap: 8px; font-size: 13px; } .w-ravoid img { width: 22px; height: 22px; border-radius: 50%; } .w-ravoid input { flex: 1; }
+.sc-hist { display: flex; flex-direction: column; gap: 3px; max-height: 140px; overflow: auto; font-size: 12.5px; }
+.sc-hist div { display: flex; gap: 8px; } .sc-hist small { color: var(--muted); white-space: nowrap; }
+.w-rbot { appearance: none; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 2px 9px 2px 3px; cursor: pointer; font: 700 12px/1.2 var(--sans, sans-serif); opacity: .6; }
+.w-rbot img { width: 20px; height: 20px; border-radius: 50%; filter: grayscale(1); }
+.w-rbot.on { opacity: 1; color: var(--text); border-color: var(--accent); } .w-rbot.on img { filter: none; }
+/* les styles d'affichage ne doivent pas écraser [hidden] */
+.w-qpick[hidden], .w-reply[hidden], .w-at[hidden] { display: none !important; }
+/* icônes de liens sous l'avatar : plus grandes, explication en surimpression au survol */
+.z-peb .z-link { position: relative; font-size: 13px; padding: 3px 6px; border-radius: 8px; cursor: help; }
+.z-link[data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 50; width: max-content; max-width: 240px; padding: 7px 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); color: var(--text); font: 600 12px/1.4 var(--sans, sans-serif); white-space: normal; text-align: left; box-shadow: 0 10px 24px rgba(0, 0, 0, .5); pointer-events: none; }
+.z-link[data-tip]:hover::before { content: ""; position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%); border: 5px solid transparent; border-bottom-color: var(--border); z-index: 51; }
+.z-link[data-tip]:hover::after { z-index: 90; } .z-link[data-tip]:hover::before { z-index: 91; }
+.z-peb:has(.z-link:hover) .z-more { opacity: 0 !important; visibility: hidden !important; }
+/* fil à plusieurs bots : avatar rond à gauche + nom coloré en tête, façon groupe WhatsApp */
+.w-msg.assistant.has-av { position: relative; margin-left: 46px; overflow: visible; }
+.w-msg.assistant.has-av.cont { margin-top: -6px; }
+.w-av { position: absolute; left: -46px; top: 0; width: 36px; height: 36px; border-radius: 50%; object-fit: cover; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); }
+.w-msg.has-av .w-who { display: block; margin: 0 0 4px; font: 800 13px/1.2 var(--sans, sans-serif); color: var(--bc, var(--accent)); }
+/* pile des bots du salon (colonne de droite) : le premier a le focus */
+.w-cast { position: absolute; right: 6px; top: 200px; z-index: 3; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.w-cast[hidden] { display: none; }
+.w-castb { appearance: none; border: 0; background: transparent; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; cursor: grab; color: var(--muted); font: 700 10.5px/1.1 var(--sans, sans-serif); touch-action: none; transition: transform .15s; }
+.w-castb img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; opacity: .7; filter: grayscale(.4); transition: all .15s; }
+.w-castb:hover img { opacity: 1; filter: none; }
+.w-castb.focus { color: var(--text); } .w-castb.focus img { width: 60px; height: 60px; opacity: 1; filter: none; box-shadow: 0 0 0 2px var(--accent), 0 0 16px rgba(79, 216, 196, .35); }
+.w-castb.drag { cursor: grabbing; z-index: 5; transition: none; } .w-castb.drag img { box-shadow: 0 8px 18px rgba(0, 0, 0, .5); }
+.w-castadd { appearance: none; width: 30px; height: 30px; border-radius: 50%; border: 1px dashed var(--border); background: transparent; color: var(--muted); cursor: pointer; }
+.w-castadd:hover { color: var(--text); border-color: var(--accent); }
+.w-av { cursor: pointer; }

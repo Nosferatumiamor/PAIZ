@@ -68,7 +68,9 @@ export function initHome(ctx) {
   function pebble(b, i) {
     const st = saltState(b);
     const key = b.hotkey ? `<span class="h-key ${b.uses?.daemon ? 'on' : ''}" title="${b.uses?.daemon ? 'Raccourci actif' : 'Raccourci inactif (SALT endormi ou débranché du démon)'}">⌨ ${esc(b.hotkey)}</span>` : '';
-    const links = `${b.needs?.daemon ? `<span class="z-link ${b.uses.daemon ? 'on' : ''}" title="Démon clavier : ${b.uses.daemon ? 'branché' : b.links.daemon ? 'se branche quand il se réveille' : 'débranché'}">⌨</span>` : ''}${b.needs?.online ? `<span class="z-link ${b.uses.online ? 'on' : ''}" title="En ligne : ${b.uses.online ? 'branché' : b.links.online ? 'se branche quand il se réveille' : 'débranché'}">🌐</span>` : ''}`;
+    const tipD = `Démon clavier : ${b.uses?.daemon ? 'branché. Il répond dans toutes tes applis' : b.links?.daemon ? 'se branchera à son réveil' : 'débranché'}${b.slot ? ` (touche d’appel puis ${b.slot})` : ''}${b.hotkey ? ` · raccourci ${b.hotkey}` : ''}`;
+    const tipO = `En ligne : ${b.uses?.online ? 'branché. Il peut chercher sur Internet' : b.links?.online ? 'se branchera à son réveil' : 'débranché'}`;
+    const links = `${b.needs?.daemon ? `<span class="z-link ${b.uses.daemon ? 'on' : ''}" data-tip="${esc(tipD)}">⌨</span>` : ''}${b.needs?.online ? `<span class="z-link ${b.uses.online ? 'on' : ''}" data-tip="${esc(tipO)}">🌐</span>` : ''}`;
     return `<div class="z-peb ${st.k}" style="--d:${(i * 0.7) % 4}s">
       <button class="z-face" data-bot="${esc(b.id)}" title="${esc(b.name)} : clic = sa fiche · clic maintenu = le poser sur un projet"><img src="/v2/faces/${esc(faceOf(b.id))}-${st.k === 'work' ? 'souriant' : 'normal'}.webp" alt="">${st.k === 'sleep' ? '<span class="h-zz">z<small>z</small></span>' : ''}</button>
       <div class="z-pname"><i></i>${esc(b.name)}</div>${links ? `<div class="z-links">${links}</div>` : ''}

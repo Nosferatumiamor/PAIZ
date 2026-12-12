@@ -1610,7 +1610,23 @@ export const PAIRS = [["rangé","parked"],
 ["Aucun fil : « ＋ Fil » pour commencer.","No thread: “＋ Thread” to start."],
 ["Les fils archivés (forks, historique) sont rangés ici, sans être supprimés.","Archived threads (forks, history) are kept here, not deleted."],
 ["Renommer ou supprimer le groupe","Rename or delete the group"],
-["Vide","Empty"]
+["Vide","Empty"],
+["⌨ Démon clavier","⌨ Keyboard daemon"],
+["🌐 En ligne","🌐 Online"],
+["recherches sur Internet","web searches"],
+["Compris","Got it"],
+["Démon","Daemon"],
+["En ligne","Online"],
+["débranché","unplugged"],
+["branché","plugged in"],
+["au réveil","on wake"],
+["Place","Slot"],
+["Essayer","Try"],
+["▶ Essayer","▶ Try"],
+["Remplacer la sélection","Replace the selection"],
+["Tu peux le débrancher à la carte sur sa fiche, ou en bas à droite de l’accueil.","You can unplug it one by one on its card, or at the bottom right of the home screen."],
+["Avec les blocs tels qu’ils sont ici (enregistre d’abord si tu les as changés).","With the blocks as saved (save first if you changed them)."],
+["Le SALT travaille… (le modèle se charge s’il était éteint)","The SALT is working… (the model loads if it was off)"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

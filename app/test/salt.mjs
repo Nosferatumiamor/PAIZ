@@ -54,7 +54,11 @@ assert.deepEqual(P.listProjects(db).projects.find((x) => x.dir === D).bots, ['ha
 console.log('  ✔ projets : bots posés et retirés');
 const cid = SALT.createSalt(db, { template: 'c4p1' });
 let c = SALT.listSalts(db).bots.find((b) => b.id === cid);
-assert.equal(c.name, 'C4P1'); assert.equal(c.hotkey, 'Ctrl+Alt+T', 'le raccourci vient du bloc'); assert.ok(c.blocks.some((x) => x.type === 'translate' && x.p.to === 'swap'));
+assert.equal(c.name, 'C4P1'); assert.equal(c.slot, '1', 'C4P1 prend la place 1'); assert.equal(c.awake, false, 'né endormi : on le réveille, le démon suit'); assert.deepEqual(c.needs, { daemon: true, online: false }); assert.equal(c.uses.daemon, false);
+c = SALT.patchSalt(db, cid, { awake: true }).bots.find((b) => b.id === cid); assert.equal(c.uses.daemon, true);
+c = SALT.patchSalt(db, cid, { links: { daemon: false } }).bots.find((b) => b.id === cid); assert.equal(c.uses.daemon, false, 'débranché du démon à la carte'); SALT.patchSalt(db, cid, { links: { daemon: true } });
+c = SALT.patchSalt(db, cid, { blocks: [...c.blocks, { type: 'hotkey', p: { keys: 'Ctrl+Maj+T' } }] }).bots.find((b) => b.id === cid); assert.equal(c.hotkey, 'Ctrl+Maj+T', 'le raccourci vient du bloc');
+SALT.patchSalt(db, 'hal', { slot: '1' }); assert.equal(SALT.listSalts(db).bots.find((b) => b.id === cid).slot, '', 'une place n’a qu’un SALT'); assert.ok(c.blocks.some((x) => x.type === 'translate' && x.p.to === 'swap'));
 c = SALT.patchSalt(db, cid, { blocks: [{ type: 'translate', p: { to: 'klingon' } }, { type: 'nope' }, { type: 'brain', p: { model: 'mule' } }] }).bots.find((b) => b.id === cid);
 assert.deepEqual(c.blocks.map((x) => x.type), ['translate', 'brain'], 'bloc inconnu ignoré'); assert.equal(c.blocks[0].p.to, 'swap', 'option inconnue -> défaut'); assert.equal(c.brain, 'mule');
 assert.throws(() => SALT.deleteSalt(db, 'lea'), /fourni/); SALT.deleteSalt(db, cid);

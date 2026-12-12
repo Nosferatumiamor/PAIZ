@@ -1,3 +1,4 @@
+import { wakeNotice } from './saltnotice.js';
 // Fiche d'un SALT : identité (visage, nom, mission, voix), caractère (le pré-prompt), et son « métier » fait de blocs de fonction
 // qu'on enchâsse dans des emplacements, comme des matérias : vert = ce qu'il fait, bleu = quand il se réveille, jaune = où va le résultat,
 // violet = avec quoi il pense. Un clic sur un bloc de la réserve l'enchâsse dans le premier emplacement libre ; un clic sur un bloc enchâssé
@@ -21,7 +22,7 @@ export function initSaltCard(ctx) {
   async function open(id) {
     try { cat ||= await call('/api/salt/blocks'); const all = await call('/api/salt'); bot = all.bots.find((b) => b.id === id); } catch (e) { say(e.message, 'error'); return; }
     if (!bot) { say('SALT introuvable.', 'error'); return; }
-    D = { name: bot.name, mission: bot.mission || '', text: bot.text || '', face: ctx.faceOf(bot.id), voice: ctx.voiceKeyFor(bot.id), awake: bot.awake, blocks: bot.blocks.map((b) => ({ type: b.type, p: { ...b.p } })) };
+    D = { name: bot.name, mission: bot.mission || '', text: bot.text || '', face: ctx.faceOf(bot.id), voice: ctx.voiceKeyFor(bot.id), awake: bot.awake, links: { ...(bot.links || { daemon: true, online: true }) }, slot: bot.slot || '', tryText: '', tryOut: null, blocks: bot.blocks.map((b) => ({ type: b.type, p: { ...b.p } })) };
     sel = D.blocks.length ? 0 : -1;
     ov?.remove(); ov = document.createElement('div'); ov.className = 'care-modal sc-ov'; document.body.appendChild(ov);
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) close(); });
@@ -31,6 +32,13 @@ export function initSaltCard(ctx) {
   const def = (t) => cat.blocks.find((b) => b.type === t);
   const gem = (b, i, extra = '') => { const d = def(b.type); return `<span class="sc-gem k-${d.kind} ${extra}" data-gi="${i}" title="${esc(d.label)}"><i>${d.icon}</i></span>`; };
 
+  // ce que le SALT branche hors de PAIZ, d'après ses blocs (même règle que le serveur) : démon clavier, Internet
+  function linksHtml() {
+    const t = new Set(D.blocks.map((b) => b.type));
+    const need = { daemon: !!D.slot || ['hotkey', 'selection', 'paste'].some((x) => t.has(x)), online: t.has('websearch') };
+    const pill = (k, ic, label, why) => `<button class="sc-link ${D.links[k] ? 'on' : ''}" data-link="${k}" title="${esc(why)} · clic pour ${D.links[k] ? 'débrancher' : 'brancher'}"><i>${ic}</i>${label}<small>${!D.links[k] ? 'débranché' : D.awake ? 'branché' : 'au réveil'}</small></button>`;
+    return need.daemon || need.online ? `<div class="sc-links">${need.daemon ? pill('daemon', '⌨', 'Démon', 'Ses raccourcis, la sélection ou sa place d’appel passent par le démon clavier') : ''}${need.online ? pill('online', '🌐', 'En ligne', 'Son bloc Recherche en ligne a besoin d’Internet') : ''}</div>` : '';
+  }
   function paint() {
     const builtin = bot.builtin;
     const slots = Array.from({ length: cat.slots }, (_, i) => {
@@ -50,12 +58,17 @@ export function initSaltCard(ctx) {
       <div class="sc-top">
         <div class="sc-facewrap"><button class="sc-face" id="sc-face" title="Changer de visage"><img src="/v2/faces/${esc(D.face)}-normal.webp" alt=""><span>▾</span></button><div class="sc-facepop" id="sc-facepop" hidden>${ctx.FACES.map(([f, l]) => `<button data-face="${f}" class="${f === D.face ? 'on' : ''}" title="${esc(l)}"><img src="/v2/faces/${f}-normal.webp" alt=""><span>${esc(l)}</span></button>`).join('')}</div></div>
         <div class="sc-id"><input class="input sc-name" id="sc-name" value="${esc(D.name)}" ${builtin ? 'readonly title="Nom d’un caractère fourni"' : ''} placeholder="Nom"><input class="input" id="sc-mission" value="${esc(D.mission)}" placeholder="Sa mission, en une ligne (ex. : traduire ce que je sélectionne)"></div>
+        <label class="sc-slotpick" title="Touche d'appel du démon, puis cette touche : le SALT se met au travail">Place <select class="input" id="sc-place"><option value="">—</option>${['1', '2', '3', '4', '5', '6', '7', '8', '9', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12'].map((k) => `<option ${k === D.slot ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        ${linksHtml()}
         <label class="sc-awake">${D.awake ? 'Éveillé' : 'Endormi'} <button class="z-switch ${D.awake ? 'on' : ''}" id="sc-awake" role="switch" aria-checked="${D.awake}"><i></i></button></label>
       </div>
       <div class="sc-cols">
         <section class="sc-perso"><h3>Caractère</h3>
           <textarea class="input" id="sc-text" rows="9" ${builtin ? 'readonly' : ''} placeholder="Qui il est, comment il parle…">${esc(D.text)}</textarea>
           ${builtin ? '<div class="muted small">Caractère fourni : son texte ne change pas. Crée un nouveau SALT pour écrire le tien.</div>' : ''}
+          <div class="sc-try"><b>Essayer</b><textarea class="input" id="sc-trytext" rows="3" placeholder="Colle un texte : le SALT le traite comme s'il venait d'une sélection (rien n'est copié ni collé).">${esc(D.tryText)}</textarea>
+            <div class="sc-tryrow"><button class="btn small" id="sc-trygo">▶ Essayer</button><span class="muted small" id="sc-tryinfo">${D.tryOut ? esc(D.tryOut.info) : 'Avec les blocs tels qu’ils sont ici (enregistre d’abord si tu les as changés).'}</span></div>
+            ${D.tryOut ? `<div class="sc-tryout ${D.tryOut.err ? 'err' : ''}">${esc(D.tryOut.text)}</div>` : ''}</div>
           <div class="sc-voice"><label class="w-sel">Voix <select class="input" id="sc-voice">${Object.entries(ctx.VOICES).map(([k, v]) => `<option value="${k}" ${k === D.voice ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></label><button class="btn small" id="sc-try">Écouter</button></div>
         </section>
         <section class="sc-mat"><h3>Métier <span class="muted small">${D.blocks.length}/${cat.slots} emplacements</span></h3>
@@ -72,8 +85,17 @@ export function initSaltCard(ctx) {
     $('#sc-face').onclick = (e) => { e.stopPropagation(); $('#sc-facepop').hidden = !$('#sc-facepop').hidden; };
     ov.querySelectorAll('[data-face]').forEach((b) => { b.onclick = () => { keep(); D.face = b.dataset.face; paint(); }; });
     ov.addEventListener('click', (e) => { const fp = ov.querySelector('#sc-facepop'); if (fp && !fp.hidden && !e.target.closest('.sc-facewrap')) fp.hidden = true; });
-    $('#sc-awake').onclick = () => { keep(); D.awake = !D.awake; paint(); };
+    $('#sc-awake').onclick = () => { keep(); D.awake = !D.awake; if (D.awake) D.links = { daemon: true, online: true }; paint(); };
+    ov.querySelectorAll('[data-link]').forEach((b) => { b.onclick = () => { keep(); D.links[b.dataset.link] = !D.links[b.dataset.link]; paint(); }; });
     $('#sc-voice').onchange = (e) => { D.voice = e.target.value; };
+    $('#sc-place').onchange = (e) => { D.slot = e.target.value; };
+    $('#sc-trytext').oninput = (e) => { D.tryText = e.target.value; };
+    $('#sc-trygo').onclick = async () => {
+      keep(); const b = $('#sc-trygo'); b.disabled = true; $('#sc-tryinfo').textContent = 'Le SALT travaille… (le modèle se charge s’il était éteint)';
+      try { const r = await call('/api/salt/try', 'POST', { id: bot.id, text: D.tryText }); D.tryOut = { text: r.out, info: `${(r.ms / 1000).toFixed(1).replace('.', ',')} s · ${r.tokens} jetons${r.truncated ? ' · coupé' : ''}` }; }
+      catch (e) { D.tryOut = { text: e.message, err: true, info: 'Échec' }; }
+      paint();
+    };
     $('#sc-try').onclick = () => { ctx.setVoiceFor(bot.id, D.voice); ctx.blip(`Bonjour, je suis ${D.name}.`, bot.id, true); };
     ov.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => {
       keep(); if (D.blocks.length >= cat.slots) { say('Plus d’emplacement libre : retire d’abord un bloc.', 'error'); return; }
@@ -90,7 +112,7 @@ export function initSaltCard(ctx) {
       inp.onchange = set; inp.oninput = set;
       if (inp.dataset.pk === 'keys') inp.onkeydown = (e) => { // capture du raccourci : on appuie sur les touches
         e.preventDefault(); if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
-        const k = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Maj', e.metaKey && 'Win', e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
+        const k = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Maj', e.metaKey && 'Win', e.key === ' ' ? 'Espace' : e.key.length === 1 ? e.key.toUpperCase() : e.key].filter(Boolean).join('+');
         inp.value = k; set();
       };
     });
@@ -102,7 +124,9 @@ export function initSaltCard(ctx) {
       keep();
       try {
         if (!bot.builtin) await call('/api/work/persona', 'POST', { save: { id: bot.id, name: D.name, text: D.text } });
-        await call('/api/salt', 'POST', { id: bot.id, patch: { mission: D.mission, face: D.face, voice: D.voice, awake: D.awake, blocks: D.blocks } });
+        const r = await call('/api/salt', 'POST', { id: bot.id, patch: { mission: D.mission, face: D.face, voice: D.voice, awake: D.awake, links: D.links, blocks: D.blocks, slot: D.slot } });
+        const nb = r.bots.find((x) => x.id === bot.id);
+        if (nb && ((nb.uses.daemon && !bot.uses?.daemon) || (nb.uses.online && !bot.uses?.online))) setTimeout(() => wakeNotice(nb, r.daemon, D.face), 250);
         ctx.setFace(bot.id, D.face); ctx.setVoiceFor(bot.id, D.voice);
         say(`${D.name} : fiche enregistrée.`); close(); ctx.onSaved();
       } catch (e) { say(e.message, 'error'); }

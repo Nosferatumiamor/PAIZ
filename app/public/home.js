@@ -1,3 +1,4 @@
+import { wakeNotice } from './saltnotice.js';
 // Écran d'accueil de « Discuter », version épurée : PAIZ au centre, les SALT (petits bots mono-tâche) qui flottent en une rangée,
 // la grille des projets récents, une recherche, et l'interrupteur de pré-chauffe en bas à droite (UN projet à la fois).
 // Le bandeau du haut disparaît ici (body[data-zen]) ; la charge machine et la pastille moteur se rangent en bas à gauche (v2.css).
@@ -14,7 +15,8 @@ export function initHome(ctx) {
   const base = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 
   async function load() {
-    const [s, p, t, ph] = await Promise.all([call('/api/salt').catch(() => null), call('/api/work/projects').catch(() => null), call('/api/tasks').catch(() => null), call('/api/work/preheat').catch(() => null)]);
+    const [s, p, t, ph, dm] = await Promise.all([call('/api/salt').catch(() => null), call('/api/work/projects').catch(() => null), call('/api/tasks').catch(() => null), call('/api/work/preheat').catch(() => null), call('/api/saltd').catch(() => null)]);
+    if (dm) H.dm = dm;
     if (s) H.salts = s;
     if (p) H.meta = new Map(p.projects.map((x) => [norm(x.dir), x]));
     if (t) H.tasks = t.tasks || [];
@@ -65,9 +67,10 @@ export function initHome(ctx) {
   }
   function pebble(b, i) {
     const st = saltState(b);
-    const key = b.hotkey ? `<span class="h-key ${b.awake ? 'on' : ''}" title="${b.awake ? 'Raccourci actif' : 'Raccourci inactif tant que le SALT dort'}">⌨ ${esc(b.hotkey)}</span>` : '';
+    const key = b.hotkey ? `<span class="h-key ${b.uses?.daemon ? 'on' : ''}" title="${b.uses?.daemon ? 'Raccourci actif' : 'Raccourci inactif (SALT endormi ou débranché du démon)'}">⌨ ${esc(b.hotkey)}</span>` : '';
+    const links = `${b.needs?.daemon ? `<span class="z-link ${b.uses.daemon ? 'on' : ''}" title="Démon clavier : ${b.uses.daemon ? 'branché' : b.links.daemon ? 'se branche quand il se réveille' : 'débranché'}">⌨</span>` : ''}${b.needs?.online ? `<span class="z-link ${b.uses.online ? 'on' : ''}" title="En ligne : ${b.uses.online ? 'branché' : b.links.online ? 'se branche quand il se réveille' : 'débranché'}">🌐</span>` : ''}`;
     return `<div class="z-peb ${st.k}" style="--d:${(i * 0.7) % 4}s">
-      <button class="z-face" data-bot="${esc(b.id)}" title="${esc(b.name)} : clic = sa fiche · clic maintenu = le poser sur un projet"><img src="/v2/faces/${esc(faceOf(b.id))}-${st.k === 'work' ? 'souriant' : 'normal'}.webp" alt="">${st.k === 'sleep' ? '<span class="h-zz">z<small>z</small></span>' : ''}</button>
+      <button class="z-face" data-bot="${esc(b.id)}" title="${esc(b.name)} : clic = sa fiche · clic maintenu = le poser sur un projet"><img src="/v2/faces/${esc(faceOf(b.id))}-${st.k === 'work' ? 'souriant' : 'normal'}.webp" alt="">${st.k === 'sleep' ? '<span class="h-zz">z<small>z</small></span>' : ''}${links ? `<span class="z-links">${links}</span>` : ''}</button>
       <div class="z-pname"><i></i>${esc(b.name)}</div>
       ${st.k === 'work' ? `<div class="h-track" title="${esc(st.what)}"><div class="h-fill ${st.pct == null ? 'ind' : ''}" style="width:${st.pct ?? 35}%"></div></div>` : ''}
       <div class="z-more"><div class="z-role">${esc(b.role)}</div><div class="z-st">${esc(st.label)}${st.k === 'work' ? ` · ${esc(st.what)}` : ''}${key}</div>
@@ -100,7 +103,7 @@ export function initHome(ctx) {
     const S = getS(); if (!el || H.drag) return; // pas de redessin pendant un glisser-déposer
     const list = projects(); const bots = H.salts?.bots || [];
     if (!H.sel || !list.some((r) => norm(r.dir) === norm(H.sel))) H.sel = (preDir() && list.find((r) => norm(r.dir) === norm(preDir()))?.dir) || list[0]?.dir || '';
-    const sig = JSON.stringify([bots, list.map((r) => [r.dir, r.at, r.live, [...r.bots]]), H.tasks.map((t) => [t.id, t.status, t.outTok]), S.st?.relay?.active?.phase || '', !!S.st?.oc?.running, H.q, H.drop, H.all, H.sel, preDir()]);
+    const sig = JSON.stringify([bots, list.map((r) => [r.dir, r.at, r.live, [...r.bots]]), H.tasks.map((t) => [t.id, t.status, t.outTok]), S.st?.relay?.active?.phase || '', !!S.st?.oc?.running, H.q, H.drop, H.all, H.sel, preDir(), H.dm]);
     if (!force && sig === H.sig) return; H.sig = sig;
     const keepFocus = document.activeElement?.id === 'h-q'; const pos = keepFocus ? document.activeElement.selectionStart : 0;
     const selName = H.sel ? nameOf(H.sel) : ''; const on = !!H.sel && norm(H.sel) === norm(preDir());
@@ -116,7 +119,11 @@ export function initHome(ctx) {
         ${S.st && !S.st.oc?.running ? '<div class="h-svc">Le service de discussion est arrêté : le nombre de fils s\'affichera une fois démarré. <button class="btn small" id="h-start">▶ Démarrer</button></div>' : ''}
         <div class="z-pgrid"><button class="z-proj z-pnew" id="h-newproj"><span class="z-plus">＋</span><div class="z-ptitle">Nouveau projet</div><div class="z-pmeta">Choisir un dossier</div></button>${list.slice(0, 11).map(projCard).join('')}</div>
       </section>
+      <div class="z-corner">
+      ${H.dm?.users?.length ? `<div class="z-preheat z-daemon"><span class="z-prel"><b>⌨ Démon clavier</b><small>${H.dm.running ? `touche d’appel <button class="z-leader" id="h-leader" title="Changer la touche d'appel">${esc(H.dm.leader)}</button> puis la place${H.dm.error ? ` · <span class="z-warn" title="${esc(H.dm.error)}">⚠</span>` : ''}` : (H.dm.error ? `<span class="z-warn">${esc(H.dm.error)}</span>` : 'démarrage…')}</small></span><span class="z-chips">${H.dm.users.map((u) => `<button class="z-chip" data-unlink="daemon:${esc(u.id)}" title="Débrancher ${esc(u.name)} du démon (le démon s’éteint si plus personne ne s’en sert)"><img src="/v2/faces/${esc(faceOf(u.id))}-normal.webp" alt="">${u.slot ? `<i>${esc(u.slot)}</i>` : ''}<b>✕</b></button>`).join('')}</span></div>` : ''}
+      ${H.dm?.online?.length ? `<div class="z-preheat z-daemon"><span class="z-prel"><b>🌐 En ligne</b><small>recherches sur Internet</small></span><span class="z-chips">${H.dm.online.map((u) => `<button class="z-chip" data-unlink="online:${esc(u.id)}" title="Couper l’accès Internet de ${esc(u.name)}"><img src="/v2/faces/${esc(faceOf(u.id))}-normal.webp" alt=""><b>✕</b></button>`).join('')}</span></div>` : ''}
       ${H.sel ? `<div class="z-preheat"><span class="z-prel"><b>Pré-chauffe</b><small>${on ? `prête pour ${esc(selName)}` : preDir() ? `sur ${esc(nameOf(preDir()))} · basculer vers ${esc(selName)}` : esc(selName)}</small></span>${switchHtml('h-pre', on, on ? 'Couper la pré-chauffe' : `Pré-chauffer ${selName} (un seul projet à la fois)`)}</div>` : ''}
+      </div>
     </div>`;
     H.shown = true;
     const qi = el.querySelector('#h-q');
@@ -136,6 +143,16 @@ export function initHome(ctx) {
     };
     el.querySelector('#h-start')?.addEventListener('click', startService);
     el.querySelector('#h-pre')?.addEventListener('click', () => setPreheat(on ? '' : H.sel));
+    el.querySelectorAll('[data-unlink]').forEach((b) => { b.onclick = async () => {
+      const [what, id] = b.dataset.unlink.split(':'); const bot = bots.find((x) => x.id === id);
+      try { const r = await call('/api/salt', 'POST', { id, patch: { links: { [what]: false } } }); H.salts = r; H.dm = r.daemon || H.dm; say(what === 'daemon' ? `${bot?.name || id} débranché du démon${H.dm?.on ? '' : ' · le démon s’éteint'}.` : `${bot?.name || id} n’a plus accès à Internet.`); } catch (e) { say(e.message, 'error'); }
+      render(true);
+    }; });
+    el.querySelector('#h-leader')?.addEventListener('click', async () => {
+      const v = prompt('Touche d’appel des SALT (ex. Ctrl+Maj+Espace, Alt+², Ctrl+Alt+S) :', H.dm?.leader || ''); if (!v) return;
+      try { H.dm = await call('/api/saltd', 'POST', { leader: v }); if (H.dm.regs?.leader && H.dm.regs.leader !== 'ok') say(H.dm.regs.leader, 'error'); else say(`Touche d’appel : ${H.dm.leader}`); } catch (e) { say(e.message, 'error'); }
+      render(true);
+    });
     el.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => leave(() => window.paizV2?.setGroup(b.dataset.go)); });
     el.querySelector('[data-proj]')?.addEventListener('click', () => leave(() => ctx.toProject?.()));
     el.querySelector('[data-lang]').onclick = () => ctx.toggleLang?.();
@@ -147,7 +164,15 @@ export function initHome(ctx) {
       c.ondblclick = () => openProject(c.dataset.pick);
       c.onkeydown = (e) => { if (e.key === 'Enter') openProject(c.dataset.pick); };
     });
-    el.querySelectorAll('[data-wake]').forEach((b) => { b.onclick = async () => { const bot = bots.find((x) => x.id === b.dataset.wake); try { H.salts = await call('/api/salt', 'POST', { id: bot.id, patch: { awake: !bot.awake } }); say(bot.awake ? `${bot.name} s'endort.` : `${bot.name} est réveillé.`); } catch (er) { say(er.message, 'error'); } render(true); }; });
+    el.querySelectorAll('[data-wake]').forEach((b) => { b.onclick = async () => {
+      const bot = bots.find((x) => x.id === b.dataset.wake);
+      try {
+        const r = await call('/api/salt', 'POST', { id: bot.id, patch: { awake: !bot.awake, ...(!bot.awake ? { links: { daemon: true, online: true } } : {}) } }); H.salts = r; H.dm = r.daemon || H.dm;
+        say(bot.awake ? `${bot.name} s'endort.` : `${bot.name} est réveillé.`);
+        if (!bot.awake) wakeNotice(r.bots.find((x) => x.id === bot.id), H.dm, faceOf(bot.id));
+      } catch (er) { say(er.message, 'error'); }
+      render(true);
+    }; });
     el.querySelectorAll('[data-bot]').forEach((b) => { b.onpointerdown = (e) => grab(e, b.dataset.bot, '', b.querySelector('img')?.src); });
     el.querySelectorAll('[data-pbot]').forEach((b) => { b.onpointerdown = (e) => { e.stopPropagation(); grab(e, b.dataset.pbot, b.dataset.from, b.src); }; b.onclick = (e) => e.stopPropagation(); });
     el.querySelectorAll('[data-setup]').forEach((b) => { b.onclick = () => ctx.openCard(b.dataset.setup); });

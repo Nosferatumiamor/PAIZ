@@ -36,11 +36,12 @@ export const BLOCKS = [
   { type: 'code', kind: 'fonction', icon: '⌨️', label: 'Code', desc: 'Peut lire et modifier les fichiers du projet (outils OpenCode).', params: [] },
   { type: 'custom', kind: 'fonction', icon: '✨', label: 'Consigne libre', desc: 'Une consigne à toi, ajoutée à sa mission.', params: [
     { k: 'text', label: 'Consigne', type: 'text', def: '' }] },
-  { type: 'hotkey', kind: 'declencheur', icon: '⌨', label: 'Raccourci', desc: 'Un raccourci clavier le réveille (seulement quand il est éveillé).', params: [
-    { k: 'keys', label: 'Touches', type: 'text', def: 'Ctrl+Alt+T' }] },
+  { type: 'hotkey', kind: 'declencheur', icon: '⌨', label: 'Raccourci', desc: 'Un raccourci clavier rien qu’à lui (seulement quand il est éveillé). Sinon, la touche d’appel puis sa place suffit.', params: [
+    { k: 'keys', label: 'Touches', type: 'text', def: 'Ctrl+Maj+T' }] },
   { type: 'selection', kind: 'declencheur', icon: '🖱', label: 'Texte sélectionné', desc: 'Il reçoit le texte sélectionné dans n’importe quelle appli.', params: [] },
   { type: 'mention', kind: 'declencheur', icon: '@', label: 'Mention @', desc: 'On l’appelle dans une discussion avec @nom.', params: [] },
   { type: 'notify', kind: 'sortie', icon: '🔔', label: 'Notification', desc: 'Le résultat s’affiche en notification.', params: [] },
+  { type: 'paste', kind: 'sortie', icon: '↩', label: 'Remplacer la sélection', desc: 'Le résultat remplace le texte sélectionné, là où il était.', params: [] },
   { type: 'clipboard', kind: 'sortie', icon: '📋', label: 'Presse-papier', desc: 'Le résultat est copié, prêt à coller.', params: [] },
   { type: 'file', kind: 'sortie', icon: '📄', label: 'Fichier', desc: 'Le résultat est ajouté à un fichier.', params: [
     { k: 'path', label: 'Fichier', type: 'text', def: '' }] },
@@ -51,6 +52,7 @@ export const BLOCKS = [
     { k: 'mode', label: 'Mode', type: 'select', options: [['auto', 'Automatique'], ['eco', 'Sobre'], ['normal', 'Normal'], ['rapide', 'Rapide']], def: 'auto' }] },
 ];
 export const SLOTS = 8;
+export const SLOTS_OK = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12']; // places d'invocation
 const BYTYPE = new Map(BLOCKS.map((b) => [b.type, b]));
 function cleanBlocks(list) {
   if (!Array.isArray(list)) return [];
@@ -66,16 +68,17 @@ function cleanBlocks(list) {
 }
 // Modèles de SALT prêts à l'emploi : un caractère + des blocs déjà enchâssés
 export const TEMPLATES = [
-  { id: 'c4p1', name: 'C4P1', face: 'blip', role: 'Traduit le texte sélectionné, au raccourci',
-    text: 'Tu es C4P1, un droïde traducteur. Tu traduis le texte reçu, sans commentaire ni guillemets : seulement la traduction, en gardant le ton, la mise en forme et les noms propres.',
-    blocks: [{ type: 'hotkey', p: { keys: 'Ctrl+Alt+T' } }, { type: 'selection' }, { type: 'translate', p: { from: 'auto', to: 'swap', style: 'naturel' } }, { type: 'clipboard' }, { type: 'notify' }, { type: 'brain', p: { model: 'dialogue' } }] },
+  { id: 'c4p1', name: 'C4P1', face: 'blip', role: 'Traduit le texte sélectionné (touche d’appel, puis 1)', slot: '1',
+    text: 'Tu es C4P1, un traducteur. Tu rends seulement la traduction, en gardant le ton, la mise en forme et les noms propres.',
+    blocks: [{ type: 'selection' }, { type: 'translate', p: { from: 'auto', to: 'swap', style: 'naturel' } }, { type: 'clipboard' }, { type: 'notify' }, { type: 'brain', p: { model: 'dialogue' } }] },
   { id: 'vierge', name: 'Nouveau SALT', face: 'blup', role: '', text: '', blocks: [{ type: 'chat' }, { type: 'brain', p: { model: 'dialogue' } }] },
 ];
 // Crée un SALT : un caractère perso + ses réglages. Renvoie son identifiant.
 export function createSalt(db, { template = 'vierge', name } = {}) {
   const t = TEMPLATES.find((x) => x.id === template) || TEMPLATES.at(-1);
   const id = savePersona(db, { name: String(name || t.name).slice(0, 60), text: t.text });
-  const all = readAll(db); all[id] = { face: t.face, mission: t.role, blocks: cleanBlocks(t.blocks), awake: false }; setSetting(db, KEY, JSON.stringify(all));
+  const all = readAll(db); const taken = Object.values(all).some((m) => m.slot === t.slot);
+  all[id] = { face: t.face, mission: t.role, blocks: cleanBlocks(t.blocks), awake: false, ...(t.slot && !taken ? { slot: t.slot } : {}) }; setSetting(db, KEY, JSON.stringify(all));
   return id;
 }
 export function deleteSalt(db, id) {
@@ -88,6 +91,10 @@ export function deleteSalt(db, id) {
 
 function readAll(db) { try { const o = JSON.parse(getSetting(db, KEY, '{}')); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; } }
 
+// Ce dont un SALT a besoin hors de PAIZ, d'après ses blocs : le démon clavier (raccourci, sélection, place d'appel) et Internet
+// (recherche en ligne). Chaque lien peut être débranché à la carte (links.daemon / links.online = false) sans toucher aux blocs.
+const DAEMON_BLOCKS = ['hotkey', 'selection', 'paste']; const ONLINE_BLOCKS = ['websearch'];
+function needsOf(blocks, slot) { const t = new Set(blocks.map((b) => b.type)); return { daemon: !!slot || DAEMON_BLOCKS.some((x) => t.has(x)), online: ONLINE_BLOCKS.some((x) => t.has(x)) }; }
 const hk = (m) => cleanBlocks(m.blocks).find((x) => x.type === 'hotkey')?.p.keys || ''; // le raccourci vient du bloc Raccourci
 export function listSalts(db) {
   const { profiles, active } = listPersonas(db); const meta = readAll(db);
@@ -99,8 +106,12 @@ export function listSalts(db) {
       mission: m.mission || '', face: m.face || FACE[p.id] || 'assistant', voice: m.voice || '', text: p.text,
       brain: cleanBlocks(m.blocks).find((x) => x.type === 'brain')?.p.model || (BRAINS.includes(m.brain) ? m.brain : 'dialogue'), mode: m.mode || 'auto', tools: m.tools || 'auto',
       hotkey: hk(m) || m.hotkey || '', output: OUTPUTS.includes(m.output) ? m.output : 'chat', blocks: cleanBlocks(m.blocks),
+      slot: SLOTS_OK.includes(m.slot) ? m.slot : '',
       awake: m.awake !== undefined ? !!m.awake : p.id === active, speaking: p.id === active,
     };
+  }).map((b) => {
+    const needs = needsOf(b.blocks, b.slot); const links = { daemon: meta[b.id]?.links?.daemon !== false, online: meta[b.id]?.links?.online !== false };
+    return { ...b, needs, links, uses: { daemon: b.awake && needs.daemon && links.daemon, online: b.awake && needs.online && links.online } };
   });
   return { bots, active };
 }
@@ -114,6 +125,11 @@ export function patchSalt(db, id, patch = {}) {
   if (OUTPUTS.includes(patch.output)) m.output = patch.output;
   if (typeof patch.awake === 'boolean') m.awake = patch.awake;
   if (Array.isArray(patch.blocks)) m.blocks = cleanBlocks(patch.blocks);
+  if (patch.links && typeof patch.links === 'object') { m.links = { ...(m.links || {}) }; for (const k of ['daemon', 'online']) if (typeof patch.links[k] === 'boolean') m.links[k] = patch.links[k]; }
+  if (typeof patch.slot === 'string' && (patch.slot === '' || SLOTS_OK.includes(patch.slot))) { // une place n'appartient qu'à un SALT
+    if (patch.slot) for (const o of Object.values(all)) if (o.slot === patch.slot) delete o.slot;
+    if (patch.slot) m.slot = patch.slot; else delete m.slot;
+  }
   all[id] = m; setSetting(db, KEY, JSON.stringify(all));
   return listSalts(db);
 }

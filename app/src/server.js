@@ -50,6 +50,7 @@ import { setupState, markSetupDone, installOpencode, opencodeJob } from './setup
 import { listProjects, saveProjects, patchProject, folderSize, revealFolder } from './projects.js';
 import { listSalts, patchSalt, createSalt, deleteSalt, BLOCKS, SLOTS, TEMPLATES } from './salt.js';
 import { getPreheat, setPreheat } from './preheat.js';
+import { daemonState, setDaemon, syncDaemon, trySalt } from './saltd.js';
 import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
 import { listShelf, shelve, restore, shelfState } from './shelf.js';
@@ -327,13 +328,19 @@ export function createServer(db) {
       }
       // ---- SALT : les bots du NEST (écran d'accueil)
       if (req.method === 'GET' && pathname === '/api/salt/blocks') { sendJson(res, 200, { blocks: BLOCKS, slots: SLOTS, templates: TEMPLATES.map(({ id, name, face, role }) => ({ id, name, face, role })) }); return; }
+      // ---- démon des SALT (raccourcis globaux, touche d'appel) et essai d'un SALT sur un texte
+      if (pathname === '/api/saltd') {
+        if (req.method === 'GET') { sendJson(res, 200, daemonState(db)); return; }
+        if (req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, await setDaemon(db, { leader: b.leader })); return; }
+      }
+      if (req.method === 'POST' && pathname === '/api/salt/try') { const b = await readBody(req); sendJson(res, 200, await trySalt(db, String(b.id || ''), String(b.text || ''))); return; }
       if (pathname === '/api/salt') {
         if (req.method === 'GET') { sendJson(res, 200, listSalts(db)); return; }
         if (req.method === 'POST') {
           const b = await readBody(req);
-          if (b.create) { const id = createSalt(db, b.create); sendJson(res, 200, { ...listSalts(db), created: id }); return; }
-          if (b.remove) { deleteSalt(db, String(b.remove)); sendJson(res, 200, listSalts(db)); return; }
-          sendJson(res, 200, patchSalt(db, String(b.id || ''), b.patch || {})); return;
+          if (b.create) { const id = createSalt(db, b.create); await syncDaemon(db); sendJson(res, 200, { ...listSalts(db), created: id, daemon: daemonState(db) }); return; }
+          if (b.remove) { deleteSalt(db, String(b.remove)); await syncDaemon(db); sendJson(res, 200, { ...listSalts(db), daemon: daemonState(db) }); return; }
+          const out = patchSalt(db, String(b.id || ''), b.patch || {}); await syncDaemon(db); sendJson(res, 200, { ...out, daemon: daemonState(db) }); return;
         }
       }
       if (req.method === 'GET' && pathname === '/api/work/projects/size') { sendJson(res, 200, await folderSize(url.searchParams.get('dir'))); return; }
@@ -1019,6 +1026,7 @@ export async function startServer({ port = DEFAULT_PORT, open = false, host = '1
   startMemory(db);
   startPartialSweeper(db);
   seedWebSearch(db);
+  if (autoload) setTimeout(() => { syncDaemon(db).catch((e) => console.log('Démon des SALT : ' + (e.message || e))); }, 800).unref?.(); // raccourcis des SALT éveillés qui en ont besoin
   if (autoload && getPreheat(db)) setTimeout(() => { ensureOpencode(db, port).catch((e) => console.log('Pré-chauffe : ' + (e.message || e))); }, 1200).unref?.(); // projet en pré-chauffe : le service de discussion aussi
   if (autoload) setTimeout(() => { autoloadLast(db).catch((e) => console.log('Chargement auto : ' + (e.message || e))); }, 1500).unref?.();
   const url = `http://${host}:${port}`;

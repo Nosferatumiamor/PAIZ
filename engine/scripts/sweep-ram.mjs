@@ -32,8 +32,8 @@ const TURNS = [
   'Écris un petit test unitaire pour la fonction la plus importante.',
 ];
 
-async function one(io, cacheMib, share, ramMib = 0, excl = 0, cpuRam = 0) {
-  const env = { ...process.env, LLAMA_NO_PREFETCH: '1', LLAMA_MOE_CACHE_DIRECT_IO: io === 'direct' ? '1' : '0', LLAMA_MOE_RAM_MIB: String(ramMib), LLAMA_MOE_RAM_EXCLUSIVE: String(excl), LLAMA_MOE_CPU_RAM_MIB: String(cpuRam) };
+async function one(io, cacheMib, share, ramMib = 0, excl = 0, cpuRam = 0, resident = 1) {
+  const env = { ...process.env, LLAMA_NO_PREFETCH: '1', LLAMA_MOE_CACHE_DIRECT_IO: io === 'direct' ? '1' : '0', LLAMA_MOE_RAM_MIB: String(ramMib), LLAMA_MOE_RAM_EXCLUSIVE: String(excl), LLAMA_MOE_CPU_RAM_MIB: String(cpuRam), LLAMA_MOE_CPU_RESIDENT: String(resident) };
   const argv = ['-m', MODEL, '--host', '127.0.0.1', '--port', String(PORT), '-c', '8192', '-np', '1', '-ngl', '99', '-cmoe', '-lm', 'mmap',
     '--moe-cache-mib', String(cacheMib), '-b', UB, '-ub', UB, '--no-webui', '--cache-ram', '1024', '--reasoning-budget', '0'];
   if (share > 0) argv.push('--moe-cache-cpu-share', String(share));
@@ -44,7 +44,7 @@ async function one(io, cacheMib, share, ramMib = 0, excl = 0, cpuRam = 0) {
   const poll = setInterval(() => { const v = vramUsed(); if (v) vramPeak = Math.max(vramPeak, v); const fm = os.freemem(); availMin = Math.min(availMin, fm);
     if (fm < 2 * 1024 ** 3 && !lowMem) { lowMem = true; console.error(`RAM disponible ${Math.round(fm / 1048576)} Mo : moteur arrêté`); p.kill(); } }, 500);
   const pollPriv = setInterval(() => { const m = privMib(p.pid); if (m) privPeak = Math.max(privPeak, m); }, 2000);
-  const t0 = Date.now(); const row = { tag: TAG, io, cacheMib, share, ramMib, excl, cpuRam, ub: Number(UB), at: new Date().toISOString() };
+  const t0 = Date.now(); const row = { tag: TAG, io, cacheMib, share, ramMib, excl, cpuRam, resident, ub: Number(UB), at: new Date().toISOString() };
   try {
     for (;;) {
       if (p.exitCode != null) throw new Error(`moteur arrêté (code ${p.exitCode}) : ${errTail.slice(-500)}`);
@@ -60,7 +60,7 @@ async function one(io, cacheMib, share, ramMib = 0, excl = 0, cpuRam = 0) {
       if (lowMem) throw new Error('arrêté : RAM disponible < 2 Go');
       const j = await r.json(); const tm = j.timings || {}; const text = j.choices?.[0]?.message?.content ?? '';
       msgs.push({ role: 'assistant', content: text }); sha.update(text);
-      { const td = path.join(ROOT, 'reports', 'boost', 'textes'); fs.mkdirSync(td, { recursive: true }); fs.appendFileSync(path.join(td, `${TAG}-c${cacheMib}-s${share}-r${ramMib}x${excl}-cpu${cpuRam}.txt`), `=== tour ${gen.length + 1} ===\n${text}\n\n`); }
+      { const td = path.join(ROOT, 'reports', 'boost', 'textes'); fs.mkdirSync(td, { recursive: true }); fs.appendFileSync(path.join(td, `${TAG}-c${cacheMib}-s${share}-r${ramMib}x${excl}-cpu${cpuRam}-res${resident}.txt`), `=== tour ${gen.length + 1} ===\n${text}\n\n`); }
       gen.push(+(tm.predicted_n / (tm.predicted_ms / 1000)).toFixed(2));
       if (!row.promptTps) { row.promptTok = tm.prompt_n; row.promptTps = +(tm.prompt_n / (tm.prompt_ms / 1000)).toFixed(1); }
     }
@@ -83,15 +83,15 @@ const out = path.join(ROOT, 'reports', 'boost'); fs.mkdirSync(out, { recursive: 
 const plan = [];
 const RAMS = opt('rams', null); const PLAN = opt('plan', null);
 if (PLAN) { // liste explicite : [[cache, part CPU, étage RAM, exclusif, budget CPU], ...]
-  for (const [c, s, r, x, cr] of JSON.parse(PLAN)) plan.push(['direct', c, s, r || 0, x || 0, cr || 0]);
+  for (const [c, s, r, x, cr, rs] of JSON.parse(PLAN)) plan.push(['direct', c, s, r || 0, x || 0, cr || 0, rs ?? 1]);
 } else if (RAMS) { // étage RAM (notre ajout à llama.cpp) : lecture directe, tailles de RAM x inclusif/exclusif
   for (const c of CACHES) for (const r of RAMS.split(',').map(Number)) for (const x of (r > 0 ? opt('excl', '0,1').split(',').map(Number) : [0])) plan.push(['direct', c, 0, r, x]);
 } else {
   for (const io of ['direct', 'wincache']) for (const c of CACHES) plan.push([io, c, 0]);
   for (const io of ['direct', 'wincache']) for (const s of SHARES) plan.push([io, SHARE_AT, s]);
 }
-for (const [io, c, s, r, x, cr] of plan) {
-  const row = await one(io, c, s, r, x, cr);
+for (const [io, c, s, r, x, cr, rs] of plan) {
+  const row = await one(io, c, s, r, x, cr, rs);
   fs.appendFileSync(path.join(out, 'sweep.jsonl'), JSON.stringify(row) + '\n');
   console.log(JSON.stringify(row));
 }

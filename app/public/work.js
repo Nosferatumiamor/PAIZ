@@ -1014,8 +1014,10 @@ initMemory({ root, call, say, esc, getDir: () => sessionDir(), getMsgs: () => S.
 // ---- écran d'accueil : NEST (SALT) + projets récents
 function setHome(on) {
   S.home = !!on; root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; // accueil épuré : le bandeau du haut s'efface (v2.css)
-  if (S.home) { S.homeAt = Date.now(); HOME.refresh(); } else { renderAll(); $('#w-text')?.focus(); }
+  window.paizV2?.markNav?.();
+  if (S.home) { S.homeAt = Date.now(); HOME.enter(); } else { renderAll(); $('#w-text')?.focus(); }
 }
+window.paizProject = () => setHome(false); // bouton « Projet » du bandeau : revient à la dernière discussion ouverte
 window.paizHome = () => setHome(true); // appelé par le logo PAIZ du bandeau (v2/shell.js)
 // ouvrir un projet : son fil le plus récent, sinon une nouvelle session dans son dossier
 function openProject(dir) {
@@ -1040,12 +1042,13 @@ const HOME = initHome({
   inTrash, sessTrashed, openProject, newProject, talkTo, openPersona: (id) => openPersona(id), startService,
   langLabel: () => (getLang() === 'en' ? 'FR' : 'EN'), toggleLang: () => setLang(getLang() === 'en' ? 'fr' : 'en'),
   onPreheat: () => { S.headSig = ''; renderHead(); },
+  hasProject: () => !!(S.cur || S.folder), toProject: () => setHome(false),
 });
 
 let started = false; let timer = null; let opening = false;
 async function open() {
   if (opening) return; opening = true;
-  if (!started) { started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
+  if (!started) { started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; window.paizV2?.markNav?.(); renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
   try {
     await poll();
     if (S.st?.oc?.running && !S.ready) { S.ready = true; openStream(); await refreshSessions(); }

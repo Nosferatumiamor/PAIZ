@@ -302,3 +302,16 @@ body.v2[data-v2group="chat"][data-zen="1"] .v2-pill { background: rgba(18, 28, 3
 body.v2[data-v2group="chat"][data-zen="1"] main { padding-top: 0; }
 .v2-logo { cursor: pointer; border-radius: 12px; } .v2-logo:hover img { transform: rotate(-6deg); transition: transform .3s; }
 body.v2[data-v2group="chat"][data-zen="1"] .toasts { bottom: 76px; }
+
+/* ---------- Bandeau des autres écrans, accordé à l'accueil : petit logo, liens texte centrés (Accueil · Projet · Modèles · Outils · Ménage) ---------- */
+.v2-head { animation: v2-headin .45s ease-out; }
+@keyframes v2-headin { from { opacity: 0; transform: translateY(-6px); } }
+body.v2[data-v2group="chat"][data-zen="1"] .v2-head { animation: none; }
+.v2-logo span { display: none; }
+.v2-logo img { height: 34px; }
+.v2-tabs { flex: 1; justify-content: center; gap: 2px; }
+.v2-tab { font: 700 15px/1 var(--sans); letter-spacing: .04em; color: var(--muted); padding: 8px 14px; min-height: 38px; position: relative; transition: color .25s, background .25s; }
+.v2-tab:hover { background: rgba(255, 255, 255, .04); color: var(--text); }
+.v2-tab.on { background: transparent; color: var(--text); }
+.v2-tab.on::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 18px; height: 3px; border-radius: 3px; background: var(--accent); transform: translateX(-50%); }
+.v2-subs { justify-content: center; }

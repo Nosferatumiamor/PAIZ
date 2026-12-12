@@ -1149,3 +1149,8 @@ tr.row-quant > td { background: rgba(251, 146, 60, .08); }
 body.z-dragging, body.z-dragging * { cursor: grabbing !important; user-select: none; }
 body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important; }
 .z-proj.z-over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); transform: scale(1.02); }
+/* sortie de l'accueil vers un autre écran */
+.z-home.z-leave .z-nav { transform: translateY(var(--lift, -200px)); transition: transform .45s cubic-bezier(.5, 0, .2, 1); }
+.z-home.z-leave .z-logo, .z-home.z-leave .z-title { opacity: 0; transform: scale(.92); transition: opacity .3s, transform .35s; animation: none; }
+.z-home.z-leave .z-nest, .z-home.z-leave .z-projs, .z-home.z-leave .z-preheat { opacity: 0; transition: opacity .3s; }
+.z-title { transition: opacity .3s, transform .35s; }

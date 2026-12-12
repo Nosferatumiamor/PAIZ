@@ -106,7 +106,7 @@ export function initHome(ctx) {
     const selName = H.sel ? nameOf(H.sel) : ''; const on = !!H.sel && norm(H.sel) === norm(preDir());
     el.innerHTML = `<div class="z-home${H.shown ? '' : ' first'}">
       <header class="z-hero"><img class="z-logo" src="/v2/logo.webp" alt=""><h1 class="z-title">PA<b>IZ</b></h1>
-        <nav class="z-nav"><button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
+        <nav class="z-nav">${ctx.hasProject?.() ? '<button data-proj="1" title="Revenir à la dernière discussion ouverte">Projet</button>' : ''}<button data-go="models">Modèles</button><button data-go="tools">Outils</button><button data-go="care">Ménage</button><button data-go="settings">Réglages</button><button data-lang="1" title="Language / Langue">${ctx.langLabel?.() || 'FR'}</button></nav></header>
       <section class="z-nest" aria-label="NEST">
         <div class="z-row">${bots.map(pebble).join('')}<div class="z-peb z-new"><button class="z-face" id="h-newsalt" title="Nouveau SALT : un caractère, une mission"><span>＋</span></button><div class="z-pname">Nouveau SALT</div></div></div>
       </section>
@@ -128,7 +128,8 @@ export function initHome(ctx) {
     el.querySelector('#h-newsalt').onclick = () => openPersona(null);
     el.querySelector('#h-start')?.addEventListener('click', startService);
     el.querySelector('#h-pre')?.addEventListener('click', () => setPreheat(on ? '' : H.sel));
-    el.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => window.paizV2?.setGroup(b.dataset.go); });
+    el.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => leave(() => window.paizV2?.setGroup(b.dataset.go)); });
+    el.querySelector('[data-proj]')?.addEventListener('click', () => leave(() => ctx.toProject?.()));
     el.querySelector('[data-lang]').onclick = () => ctx.toggleLang?.();
     el.querySelectorAll('[data-all]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = () => { H.all = true; render(true); el.querySelector('#h-q')?.focus(); }; });
     el.querySelectorAll('[data-open]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); H.drop = false; H.all = false; openProject(b.dataset.open); }; });
@@ -182,11 +183,20 @@ export function initHome(ctx) {
     };
     document.addEventListener('pointermove', move); document.addEventListener('pointerup', up);
   }
+  // Sortie de l'accueil : le logo et le titre s'effacent, la ligne de menu monte prendre la place du bandeau, le reste s'estompe ; puis l'écran demandé.
+  function leave(go) {
+    const home = el?.querySelector('.z-home'); const nav = el?.querySelector('.z-nav');
+    if (!home || !nav || matchMedia('(prefers-reduced-motion: reduce)').matches) { go(); return; }
+    home.style.setProperty('--lift', `${Math.round(14 - nav.getBoundingClientRect().top)}px`);
+    home.classList.remove('first'); home.classList.add('z-leave'); H.drag = { leaving: true }; // bloque les redessins pendant l'animation
+    setTimeout(() => { H.drag = null; H.sig = ''; go(); }, 480);
+  }
   document.addEventListener('mousedown', (e) => { if (H.drop && el?.isConnected && !e.target.closest('.h-search')) { H.drop = false; H.all = false; render(true); } });
   let busy = false;
   async function refresh() { if (busy) return; busy = true; try { await load(); render(); } finally { busy = false; } }
   return {
     attach: (node) => { el = node; refresh(); }, render, refresh,
+    enter: () => { H.shown = false; H.sig = ''; refresh().then(() => render(true)); }, // retour à l'accueil : fondu d'entrée rejoué
     reloadSalts: async () => { H.salts = await call('/api/salt').catch(() => H.salts); render(true); },
     preheatDir: preDir, setPreheat, loadPreheat: async () => { try { H.pre = (await call('/api/work/preheat')).preheat; } catch { /* serveur pas prêt */ } },
   };

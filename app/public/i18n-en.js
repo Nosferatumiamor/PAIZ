@@ -1551,7 +1551,10 @@ export const PAIRS = [["rangé","parked"],
 ["Nouveau SALT : un caractère, une mission","New SALT: one character, one mission"],
 ["Pré-chauffe coupée : rien ne se charge au démarrage.","Pre-warm off: nothing loads at startup."],
 ["Le modèle reste chargé : une réponse est en cours.","The model stays loaded: a reply is in progress."],
-["Parler","Talk"]
+["Parler","Talk"],
+["Accueil","Home"],
+["Projet","Project"],
+["Revenir à la dernière discussion ouverte","Back to the last open chat"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

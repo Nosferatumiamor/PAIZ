@@ -34,8 +34,7 @@ function paintShell() {
   $('#v2-shell').innerHTML = `
   <header class="v2-head">
     <div class="v2-logo"><img src="/v2/logo.webp" alt=""><span>PA<b>IZ</b></span></div>
-    <nav class="v2-tabs" aria-label="Onglets">${['chat', 'models', 'tools', 'care'].map((g) => `<button class="v2-tab" data-g="${g}">${svg(GROUPS[g].icon)}${GROUPS[g].label}</button>`).join('')}</nav>
-    <span class="v2-grow"></span>
+    <nav class="v2-tabs" aria-label="Onglets"><button class="v2-tab" data-nav="home">Accueil</button><button class="v2-tab" data-nav="proj">Projet</button>${['models', 'tools', 'care'].map((g) => `<button class="v2-tab" data-g="${g}">${GROUPS[g].label}</button>`).join('')}</nav>
     <button class="v2-mon" id="v2-mon" aria-label="Charge de la machine" title="Charge de la machine"><i data-m="cpu"><b></b></i><i data-m="ram"><b></b></i><i data-m="gpu"><b></b></i><i data-m="vram"><b></b></i></button>
     <div class="v2-pillwrap"><button class="v2-pill" id="v2-pill" aria-haspopup="dialog" aria-label="Moteur : réglages rapides"><span class="v2-dot off"></span><span id="v2-pilltxt">Moteur…</span></button><div class="v2-pop" id="v2-pop" hidden></div></div>
     <button class="v2-lang" id="v2-lang" title="Language / Langue">${getLang() === 'en' ? 'FR' : 'EN'}</button>
@@ -43,6 +42,9 @@ function paintShell() {
   </header>
   <nav class="v2-subs" id="v2-subs" aria-label="Sous-sections"></nav>`;
   document.querySelectorAll('#v2-shell [data-g]').forEach((b) => { b.onclick = () => setGroup(b.dataset.g); });
+  // Accueil (NEST + projets) et Projet (la dernière discussion ouverte) : deux entrées du même écran « Discuter »
+  $('#v2-shell [data-nav="home"]').onclick = () => { setGroup('chat'); window.paizHome?.(); };
+  $('#v2-shell [data-nav="proj"]').onclick = () => { setGroup('chat'); window.paizProject?.(); };
   $('#v2-pill').onclick = (e) => { e.stopPropagation(); togglePop(); };
   // le logo PAIZ ramène à l'accueil (NEST + projets), depuis n'importe quel écran
   const logo = $('.v2-logo'); logo.title = 'Accueil'; logo.setAttribute('role', 'button'); logo.tabIndex = 0;
@@ -65,6 +67,7 @@ function setGroup(g, sub) {
   mem[`sub_${g}`] = cur; save();
   document.body.dataset.v2group = g;
   document.querySelectorAll('#v2-shell [data-g]').forEach((b) => b.classList.toggle('on', b.dataset.g === g));
+  markNav();
   const subs = $('#v2-subs');
   subs.innerHTML = G.subs.length > 1 ? G.subs.map(([v, l]) => `<button class="v2-sub ${v === cur ? 'on' : ''}" data-v="${v}">${esc(l)}</button>`).join('') : '';
   subs.hidden = G.subs.length <= 1;
@@ -144,7 +147,13 @@ async function paintPop(fresh) {
 }
 document.addEventListener('click', (e) => { const p = $('#v2-pop'); if (p && !p.hidden && e.target.isConnected && !e.target.closest('#v2-pop') && !e.target.closest('#v2-pill')) closePop(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePop(); closeTip(); } });
-window.paizV2 = { setGroup, poll, openModel: (id) => { setGroup('models', 'collection'); window.dispatchEvent(new CustomEvent('paiz:v2-select', { detail: id })); } };
+// Accueil ou Projet allumé selon ce que montre l'écran Discuter (work.js le signale par body[data-zen])
+function markNav() {
+  const chat = group === 'chat'; const home = document.body.dataset.zen === '1';
+  $('#v2-shell [data-nav="home"]')?.classList.toggle('on', chat && home);
+  $('#v2-shell [data-nav="proj"]')?.classList.toggle('on', chat && !home);
+}
+window.paizV2 = { setGroup, poll, markNav, openModel: (id) => { setGroup('models', 'collection'); window.dispatchEvent(new CustomEvent('paiz:v2-select', { detail: id })); } };
 
 // ------------------------------------------------------------------ bulles d'aide
 // Les longs paragraphes d'explication des anciens écrans deviennent une bulle derrière un « ? » à côté du titre.

@@ -23,7 +23,7 @@ index ca75d583..8414876f 100644
              std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
                      lazy.for_file(idx));
 diff --git a/src/llama-moe-cache.cpp b/src/llama-moe-cache.cpp
-index 93184e40..6e46def1 100644
+index 93184e40..b718b857 100644
 --- a/src/llama-moe-cache.cpp
 +++ b/src/llama-moe-cache.cpp
 @@ -21,6 +21,8 @@
@@ -125,7 +125,7 @@ index 93184e40..6e46def1 100644
              }
          }
  
-@@ -779,6 +797,156 @@ struct moe_cache_reader {
+@@ -779,6 +797,224 @@ struct moe_cache_reader {
      }
  };
  
@@ -135,6 +135,74 @@ index 93184e40..6e46def1 100644
 +// LLAMA_MOE_RAM_EXCLUSIVE=1: an expert is in the VRAM cache or in the RAM tier, not both: it leaves the tier when it goes up to the VRAM,
 +// and comes down to the tier (copied from the VRAM) when the VRAM cache evicts it, so the two tiers together hold more distinct experts
 +// large batches (prompt processing) neither read nor fill the tier: they would flush it with experts used once
++// PAIZ: experts computed by the CPU straight from the mapped model file (--moe-cache-cpu-share). The pages they touch stay in
++// the working set (fast) within a budget; past it, the least recently used experts are taken out of the working set: on Windows
++// their pages go to the standby list (counted as available RAM, given back to the machine on demand, reused by a soft fault).
++// Their first read is prefetched in large requests instead of one page fault at a time. LLAMA_MOE_CPU_RAM_MIB, 0 = no budget.
++struct moe_cpu_ram {
++    struct entry { std::list<const uint8_t *>::iterator it; size_t size; uint64_t gen; };
++    std::unordered_map<const uint8_t *, entry> map;
++    std::list<const uint8_t *> lru;
++    size_t cap = 0, cap_max = 0, used = 0;
++    uint64_t gen = 0, n_touch = 0, n_new = 0, n_trim = 0;
++    bool prefetch = true;
++    std::vector<std::pair<const uint8_t *, size_t>> want; // new this call, to prefetch
++    void touch(const uint8_t * p, size_t size) {
++        n_touch++;
++        auto it = map.find(p);
++        if (it != map.end()) {
++            lru.splice(lru.begin(), lru, it->second.it);
++            it->second.gen = gen;
++            return;
++        }
++        n_new++;
++        lru.push_front(p);
++        map[p] = { lru.begin(), size, gen };
++        used += size;
++        want.push_back({ p, size });
++    }
++    static void trim(const uint8_t * p, size_t size) {
++#if defined(_WIN32)
++        VirtualUnlock((LPVOID) p, size); // not locked: removes the pages from the working set (ERROR_NOT_LOCKED is expected)
++#else
++        (void) p; (void) size;
++#endif
++    }
++    void enforce() {
++        if (cap_max == 0) {
++            return;
++        }
++        while (used > cap && !lru.empty()) {
++            auto it = map.find(lru.back());
++            if (it->second.gen == gen) {
++                break;
++            }
++            trim(lru.back(), it->second.size);
++            used -= it->second.size;
++            n_trim++;
++            lru.pop_back();
++            map.erase(it);
++        }
++    }
++    void flush_prefetch() {
++#if defined(_WIN32)
++        if (prefetch && !want.empty()) {
++            typedef BOOL (WINAPI * pf_t)(HANDLE, ULONG_PTR, PVOID, ULONG);
++            static pf_t pf = (pf_t) (void *) GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "PrefetchVirtualMemory");
++            if (pf != nullptr) {
++                std::vector<WIN32_MEMORY_RANGE_ENTRY> r;
++                r.reserve(want.size());
++                for (const auto & w : want) {
++                    r.push_back({ (PVOID) w.first, w.second });
++                }
++                pf(GetCurrentProcess(), r.size(), r.data(), 0);
++            }
++        }
++#endif
++        want.clear();
++    }
++};
++
 +struct moe_ram_tier {
 +    struct entry {
 +        std::unique_ptr<uint8_t[]> data;
@@ -282,11 +350,12 @@ index 93184e40..6e46def1 100644
  // process-wide ref-counted host-buffer registrations owned by each MoE cache context
  // cudaHostRegister is process-global and not ref-counted, so concurrent contexts sharing a model share entries here
  struct moe_cache_pins {
-@@ -1031,6 +1199,23 @@ struct llama_moe_cache::impl {
+@@ -1031,6 +1267,24 @@ struct llama_moe_cache::impl {
  
      std::unique_ptr<moe_cache_reader> reader;
      std::vector<moe_cache_reader::range> uploads;
 +    moe_ram_tier tier; // PAIZ
++    moe_cpu_ram  cpu_ram; // PAIZ
 +    // PAIZ, exclusive tier: the experts coming down from the VRAM are copied asynchronously into a pinned staging buffer, and moved to
 +    // their tier entries at the next copy(), which synchronizes the backend anyway (no wait on the critical path)
 +    struct demote_pending { uint8_t * dst; size_t offs; size_t size; };
@@ -306,10 +375,24 @@ index 93184e40..6e46def1 100644
      moe_cache_pins pins;
  
      // LLAMA_MOE_CACHE_TRACE: the selected experts of each slot lookup, for a simulator of the cache
-@@ -1473,6 +1658,28 @@ struct llama_moe_cache::impl {
+@@ -1473,6 +1727,42 @@ struct llama_moe_cache::impl {
                      if (reader->stages.empty()) {
                          reader.reset();
                      }
++                    {
++                        const char * env_cpu = getenv("LLAMA_MOE_CPU_RAM_MIB");
++                        if (env_cpu != nullptr && atoll(env_cpu) > 0) {
++                            cpu_ram.cap = cpu_ram.cap_max = (size_t) atoll(env_cpu)*1024*1024;
++                        }
++                        const char * env_pf = getenv("LLAMA_MOE_CPU_PREFETCH");
++                        cpu_ram.prefetch = env_pf == nullptr || atoi(env_pf) != 0;
++                        const char * env_floor = getenv("LLAMA_MOE_RAM_FLOOR_MIB");
++                        tier.floor = (size_t) (env_floor != nullptr ? atoll(env_floor) : 3072)*1024*1024;
++                        if (cpu_share > 0.0f) {
++                            LLAMA_LOG_WARN("%s: CPU experts: %.0f MiB kept in the working set (0 = no budget), prefetch %s\n", __func__,
++                                cpu_ram.cap/1048576.0, cpu_ram.prefetch ? "on" : "off");
++                        }
++                    }
 +                    const char * env_ram = getenv("LLAMA_MOE_RAM_MIB");
 +                    if (reader && env_ram != nullptr && atoll(env_ram) > 0) {
 +                        tier.cap = tier.cap_max = (size_t) atoll(env_ram)*1024*1024;
@@ -335,7 +418,7 @@ index 93184e40..6e46def1 100644
                  }
              }
          }
-@@ -1858,6 +2065,14 @@ struct llama_moe_cache::impl {
+@@ -1858,6 +2148,14 @@ struct llama_moe_cache::impl {
          ids.resize(ggml_nelements(sel));
          ggml_backend_tensor_get_async(backend, sel, ids.data(), 0, ggml_nbytes(sel));
          ggml_backend_synchronize(backend);
@@ -350,10 +433,41 @@ index 93184e40..6e46def1 100644
  
          if (trace != nullptr) {
              write_trace(il, n_used);
-@@ -1886,6 +2101,40 @@ struct llama_moe_cache::impl {
+@@ -1884,6 +2182,69 @@ struct llama_moe_cache::impl {
+                 cpu_map[f.expert] = f.expert;
+                 l.cpu_experts.push_back(f.expert);
              }
-         }
- 
++            // PAIZ: the experts the CPU reads from the mapped file: prefetched if new, kept in the working set within a budget
++            cpu_ram.gen++;
++            for (const auto & f : cpu) {
++                for (const ggml_tensor * w : layers[il].experts) {
++                    if (w == nullptr || pins.has(w)) {
++                        continue;
++                    }
++                    const size_t es = w->nb[2];
++                    cpu_ram.touch((const uint8_t *) w->data + f.expert*es, es);
++                }
++            }
++            cpu_ram.flush_prefetch();
++            if (cpu_ram.cap_max > 0) {
++                if (tier.floor > 0 && (cpu_ram.gen & 31) == 0) {
++                    const size_t avail = llama_moe_cache_mem_available();
++                    if (avail > 0 && avail < tier.floor) {
++                        const size_t give = tier.floor - avail + 256ull*1024*1024;
++                        cpu_ram.cap = cpu_ram.cap > give ? cpu_ram.cap - give : 0;
++                    } else if (avail > tier.floor + 2048ull*1024*1024 && cpu_ram.cap < cpu_ram.cap_max) {
++                        cpu_ram.cap = std::min(cpu_ram.cap_max, cpu_ram.cap + 128ull*1024*1024);
++                    }
++                }
++                cpu_ram.enforce();
++            }
++            if ((cpu_ram.gen & 4095) == 0) {
++                LLAMA_LOG_WARN("llama_moe_cache: CPU experts: %.0f/%.0f MiB in the working set, %.1f%% new (%llu/%llu), %llu taken out\n",
++                    cpu_ram.used/1048576.0, cpu_ram.cap/1048576.0, cpu_ram.n_touch ? 100.0*cpu_ram.n_new/cpu_ram.n_touch : 0.0,
++                    (unsigned long long) cpu_ram.n_new, (unsigned long long) cpu_ram.n_touch, (unsigned long long) cpu_ram.n_trim);
++            }
++        }
++
 +        // PAIZ: RAM tier. Exclusive: the experts evicted from the VRAM cache go down to the tier first (the stream is idle here,
 +        // the backend was synchronized above, so reading their slots is cheap and comes before the uploads that overwrite them)
 +        const bool use_tier = reader && tier.cap_max > 0;
@@ -386,12 +500,10 @@ index 93184e40..6e46def1 100644
 +                    }
 +                }
 +            }
-+        }
-+
+         }
+ 
          // upload the missing experts, consecutive experts going to consecutive slots are uploaded together
-         size_t bytes = 0;
-         for (size_t ip = 0; ip < l.experts.size(); ++ip) {
-@@ -1893,18 +2142,40 @@ struct llama_moe_cache::impl {
+@@ -1893,18 +2254,40 @@ struct llama_moe_cache::impl {
              ggml_tensor       * bank = g.banks[ip];
              const size_t expert_size = w->nb[2];
              const bool use_reader    = reader && !pins.has(w);
@@ -434,7 +546,7 @@ index 93184e40..6e46def1 100644
                  for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
                      if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
                          const int64_t rows = g.scale_rows[ip][k];
-@@ -1921,6 +2192,15 @@ struct llama_moe_cache::impl {
+@@ -1921,6 +2304,15 @@ struct llama_moe_cache::impl {
              reader->upload(backend, uploads);
              uploads.clear();
          }
@@ -450,7 +562,7 @@ index 93184e40..6e46def1 100644
  
          stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
          st.hits   += n_hit;
-@@ -1951,6 +2231,12 @@ struct llama_moe_cache::impl {
+@@ -1951,6 +2343,12 @@ struct llama_moe_cache::impl {
          if (reader) {
              LLAMA_LOG_INFO("llama_moe_cache: direct I/O: %.2f MiB read%s\n", reader->bytes/1024.0/1024.0, reader->ok ? "" : ", disabled after a failed read");
          }
@@ -463,7 +575,7 @@ index 93184e40..6e46def1 100644
      }
  };
  
-@@ -2117,6 +2403,34 @@ bool llama_moe_cache::upload_experts(const ggml_tensor * w, ggml_tensor * dst, s
+@@ -2117,6 +2515,34 @@ bool llama_moe_cache::upload_experts(const ggml_tensor * w, ggml_tensor * dst, s
      if (!pimpl->reader || pimpl->pins.has(w)) {
          return false;
      }

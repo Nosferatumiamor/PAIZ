@@ -1626,7 +1626,26 @@ export const PAIRS = [["rangé","parked"],
 ["Remplacer la sélection","Replace the selection"],
 ["Tu peux le débrancher à la carte sur sa fiche, ou en bas à droite de l’accueil.","You can unplug it one by one on its card, or at the bottom right of the home screen."],
 ["Avec les blocs tels qu’ils sont ici (enregistre d’abord si tu les as changés).","With the blocks as saved (save first if you changed them)."],
-["Le SALT travaille… (le modèle se charge s’il était éteint)","The SALT is working… (the model loads if it was off)"]
+["Le SALT travaille… (le modèle se charge s’il était éteint)","The SALT is working… (the model loads if it was off)"],
+["Accès","Access"],
+["Ce qu’il a le droit de toucher","What it may touch"],
+["Connecté au net","Online access"],
+["Action contextuelle","Context action"],
+["Jusqu’où","How far"],
+["Bouton","Button"],
+["Il prend","It takes"],
+["Le texte sélectionné","The selected text"],
+["Le presse-papier","The clipboard"],
+["Recherche seulement","Search only"],
+["Recherche + lecture des pages","Search + read pages"],
+["Choisis un mélange tout prêt : tu pourras changer ses matérias ensuite.","Pick a ready-made mix: you can change its materias afterwards."],
+["Traducteur","Translator"],
+["Correctrice sur place","In-place proofreader"],
+["Résume ce que tu copies","Summarises what you copy"],
+["Explique ce que tu ne comprends pas","Explains what you don't get"],
+["Cherche sur Internet pour toi","Searches the web for you"],
+["Gros travaux de code","Heavy coding work"],
+["Clique ici puis appuie sur les touches…","Click here, then press the keys…"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

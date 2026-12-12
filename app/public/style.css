@@ -1276,3 +1276,17 @@ body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important
 .sn-card ul { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; line-height: 1.45; }
 .sn-card li { display: flex; gap: 10px; } .sn-ic { font-size: 18px; }
 @keyframes sn-in { from { opacity: 0; } } @keyframes sn-pop { from { transform: scale(.9); opacity: 0; } }
+/* matéria « Accès » (orange), raccourcis proposés, menu des mélanges tout prêts */
+.k-acces { --c: #ff8a3d; }
+.sc-keys { display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.sc-ksug { display: flex; flex-wrap: wrap; gap: 4px; }
+.sc-ksug button { appearance: none; border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 8px; padding: 3px 7px; font: 700 11px/1.2 var(--sans, sans-serif); cursor: pointer; }
+.sc-ksug button:hover, .sc-ksug button.on { color: var(--text); border-color: var(--accent); }
+.z-tpl { width: 400px; max-height: 70vh; overflow: auto; }
+.z-tplh { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 4px; } .z-tplh small { color: var(--muted); }
+.z-tpl button > span { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.z-tpl em { font-style: normal; font-weight: 500; color: var(--muted); font-size: 12px; margin-left: 4px; }
+.z-gems { display: flex; gap: 3px; }
+.sc-gem.mini { width: 20px; height: 20px; } .sc-gem.mini i { font-size: 10px; }
+.z-tpl .z-gems { flex-direction: row; gap: 3px; } .z-tpl .z-gems .sc-gem { display: grid; flex-direction: initial; }
+.z-tpl .z-tplh { display: flex; }

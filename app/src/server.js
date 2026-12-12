@@ -327,7 +327,7 @@ export function createServer(db) {
         }
       }
       // ---- SALT : les bots du NEST (écran d'accueil)
-      if (req.method === 'GET' && pathname === '/api/salt/blocks') { sendJson(res, 200, { blocks: BLOCKS, slots: SLOTS, templates: TEMPLATES.map(({ id, name, face, role }) => ({ id, name, face, role })) }); return; }
+      if (req.method === 'GET' && pathname === '/api/salt/blocks') { sendJson(res, 200, { blocks: BLOCKS, slots: SLOTS, templates: TEMPLATES.map(({ id, name, face, role, pitch, blocks }) => ({ id, name, face, role, pitch, blocks: blocks.map((b) => b.type) })) }); return; }
       // ---- démon des SALT (raccourcis globaux, touche d'appel) et essai d'un SALT sur un texte
       if (pathname === '/api/saltd') {
         if (req.method === 'GET') { sendJson(res, 200, daemonState(db)); return; }

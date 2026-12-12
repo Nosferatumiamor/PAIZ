@@ -135,8 +135,10 @@ export function initHome(ctx) {
     el.querySelector('#h-newsalt').onclick = async (e) => { // « Nouveau SALT » : vierge ou d'après un modèle
       e.stopPropagation(); document.querySelector('.z-tpl')?.remove();
       const r = e.currentTarget.getBoundingClientRect(); const ts = await ctx.saltTemplates().catch(() => []); // la position avant l'attente : currentTarget s'efface ensuite
-      const m = document.createElement('div'); m.className = 'z-tpl'; m.style.left = `${r.left + r.width / 2}px`; m.style.top = `${r.bottom + 8}px`;
-      m.innerHTML = ts.slice().reverse().map((t) => `<button data-tpl="${esc(t.id)}"><img src="/v2/faces/${esc(t.face)}-normal.webp" alt=""><span><b>${esc(t.id === 'vierge' ? 'SALT vierge' : t.name)}</b><small>${esc(t.role || 'Un caractère, un métier : à toi de le composer')}</small></span></button>`).join('');
+      const m = document.createElement('div'); m.className = 'z-tpl'; m.style.left = `${Math.min(r.left + r.width / 2, innerWidth - 210)}px`; m.style.top = `${r.bottom + 8}px`;
+      const cat = await ctx.saltCatalog().catch(() => null); const kindOf = (t) => cat?.blocks.find((b) => b.type === t);
+      const gems = (t) => (t.blocks || []).map((x) => { const d = kindOf(x); return d ? `<span class="sc-gem mini k-${d.kind}" title="${esc(d.label)}"><i>${d.icon}</i></span>` : ''; }).join('');
+      m.innerHTML = `<div class="z-tplh"><b>Nouveau SALT</b><small>Choisis un mélange tout prêt : tu pourras changer ses matérias ensuite.</small></div>` + ts.map((t) => `<button data-tpl="${esc(t.id)}"><img src="/v2/faces/${esc(t.face)}-normal.webp" alt=""><span><b>${esc(t.id === 'vierge' ? 'SALT vierge' : t.name)} <em>${esc(t.role || '')}</em></b><span class="z-gems">${gems(t)}</span><small>${esc(t.pitch || '')}</small></span></button>`).join('');
       document.body.appendChild(m);
       m.querySelectorAll('[data-tpl]').forEach((b) => { b.onclick = () => { m.remove(); ctx.newSalt(b.dataset.tpl); }; });
       setTimeout(() => document.addEventListener('mousedown', function off(ev) { if (!ev.target.closest('.z-tpl')) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);

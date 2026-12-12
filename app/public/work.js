@@ -1096,7 +1096,7 @@ const HOME = initHome({
   langLabel: () => (getLang() === 'en' ? 'FR' : 'EN'), toggleLang: () => setLang(getLang() === 'en' ? 'fr' : 'en'),
   onPreheat: () => { S.headSig = ''; renderHead(); },
   hasProject: () => !!(S.cur || S.folder), toProject: () => setHome(false),
-  openCard: (id) => CARD.open(id), newSalt: (t) => CARD.create(t), saltTemplates: () => CARD.templates(),
+  openCard: (id) => CARD.open(id), newSalt: (t) => CARD.create(t), saltTemplates: () => CARD.templates(), saltCatalog: () => CARD.catalog(),
 });
 
 let started = false; let timer = null; let opening = false;

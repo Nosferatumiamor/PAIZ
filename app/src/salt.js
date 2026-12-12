@@ -37,9 +37,14 @@ export const BLOCKS = [
   { type: 'custom', kind: 'fonction', icon: '✨', label: 'Consigne libre', desc: 'Une consigne à toi, ajoutée à sa mission.', params: [
     { k: 'text', label: 'Consigne', type: 'text', def: '' }] },
   { type: 'hotkey', kind: 'declencheur', icon: '⌨', label: 'Raccourci', desc: 'Un raccourci clavier rien qu’à lui (seulement quand il est éveillé). Sinon, la touche d’appel puis sa place suffit.', params: [
-    { k: 'keys', label: 'Touches', type: 'text', def: 'Ctrl+Maj+T' }] },
+    { k: 'keys', label: 'Touches', type: 'keys', def: 'Ctrl+Maj+T' }] },
+  { type: 'action', kind: 'declencheur', icon: '🎯', label: 'Action contextuelle', desc: 'Le bouton de ton choix : il prend ce que tu as sous la main (sélection ou presse-papier) et s’y met, dans n’importe quelle appli.', params: [
+    { k: 'keys', label: 'Bouton', type: 'keys', def: 'Ctrl+Maj+Espace' },
+    { k: 'source', label: 'Il prend', type: 'select', options: [['selection', 'Le texte sélectionné'], ['clipboard', 'Le presse-papier']], def: 'selection' }] },
   { type: 'selection', kind: 'declencheur', icon: '🖱', label: 'Texte sélectionné', desc: 'Il reçoit le texte sélectionné dans n’importe quelle appli.', params: [] },
   { type: 'mention', kind: 'declencheur', icon: '@', label: 'Mention @', desc: 'On l’appelle dans une discussion avec @nom.', params: [] },
+  { type: 'online', kind: 'acces', icon: '📡', label: 'Connecté au net', desc: 'Il a le droit d’aller sur Internet (recherche, lecture de pages). Sans elle, il reste chez toi : rien ne sort de la machine.', params: [
+    { k: 'scope', label: 'Jusqu’où', type: 'select', options: [['search', 'Recherche seulement'], ['read', 'Recherche + lecture des pages']], def: 'search' }] },
   { type: 'notify', kind: 'sortie', icon: '🔔', label: 'Notification', desc: 'Le résultat s’affiche en notification.', params: [] },
   { type: 'paste', kind: 'sortie', icon: '↩', label: 'Remplacer la sélection', desc: 'Le résultat remplace le texte sélectionné, là où il était.', params: [] },
   { type: 'clipboard', kind: 'sortie', icon: '📋', label: 'Presse-papier', desc: 'Le résultat est copié, prêt à coller.', params: [] },
@@ -54,6 +59,7 @@ export const BLOCKS = [
 export const SLOTS = 8;
 export const SLOTS_OK = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12']; // places d'invocation
 const BYTYPE = new Map(BLOCKS.map((b) => [b.type, b]));
+export const KINDS = ['fonction', 'declencheur', 'acces', 'sortie', 'cerveau'];
 function cleanBlocks(list) {
   if (!Array.isArray(list)) return [];
   return list.slice(0, SLOTS).map((x) => {
@@ -67,11 +73,33 @@ function cleanBlocks(list) {
   }).filter(Boolean);
 }
 // Modèles de SALT prêts à l'emploi : un caractère + des blocs déjà enchâssés
+// Chaque modèle montre un mélange de matérias qui marche, avec une phrase (pitch) qui dit pourquoi : on comprend en regardant.
 export const TEMPLATES = [
-  { id: 'c4p1', name: 'C4P1', face: 'blip', role: 'Traduit le texte sélectionné (touche d’appel, puis 1)', slot: '1',
+  { id: 'c4p1', name: 'C4P1', face: 'blip', role: 'Traducteur', slot: '1',
+    pitch: 'Sélection + Traduction + Presse-papier : tu sélectionnes, tu l’appelles, la traduction est prête à coller.',
     text: 'Tu es C4P1, un traducteur. Tu rends seulement la traduction, en gardant le ton, la mise en forme et les noms propres.',
     blocks: [{ type: 'selection' }, { type: 'translate', p: { from: 'auto', to: 'swap', style: 'naturel' } }, { type: 'clipboard' }, { type: 'notify' }, { type: 'brain', p: { model: 'dialogue' } }] },
-  { id: 'vierge', name: 'Nouveau SALT', face: 'blup', role: '', text: '', blocks: [{ type: 'chat' }, { type: 'brain', p: { model: 'dialogue' } }] },
+  { id: 'plume', name: 'Plume', face: 'lea', role: 'Correctrice sur place', slot: '2',
+    pitch: 'Sélection + Correction + Remplacer : le texte se corrige là où il est, sans copier-coller.',
+    text: 'Tu es Plume, une correctrice discrète. Tu corriges sans réécrire : le style de l’auteur reste le sien.',
+    blocks: [{ type: 'selection' }, { type: 'correct' }, { type: 'paste' }, { type: 'brain', p: { model: 'dialogue' } }] },
+  { id: 'digest', name: 'Digest', face: 'hal', role: 'Résume ce que tu copies', slot: '3',
+    pitch: 'Action contextuelle (presse-papier) + Résumé + Fichier : chaque résumé s’ajoute à ton carnet de notes.',
+    text: 'Tu es Digest. Tu vas à l’essentiel : qui, quoi, ce qu’il faut retenir.',
+    blocks: [{ type: 'action', p: { keys: 'Ctrl+Maj+R', source: 'clipboard' } }, { type: 'summarize', p: { size: 'points' } }, { type: 'notify' }, { type: 'file', p: { path: '' } }, { type: 'brain', p: { model: 'dialogue' } }] },
+  { id: 'prof', name: 'Prof', face: 'leo', role: 'Explique ce que tu ne comprends pas', slot: '4',
+    pitch: 'Sélection + Explication + Notification : une erreur, un mot, un bout de code… l’explication s’affiche à côté.',
+    text: 'Tu es Prof, patient et clair. Tu expliques avec des mots simples et un exemple si ça aide.',
+    blocks: [{ type: 'selection' }, { type: 'explain' }, { type: 'notify' }, { type: 'brain', p: { model: 'dialogue' } }] },
+  { id: 'fouine', name: 'Fouine', face: 'blup', role: 'Cherche sur Internet pour toi',
+    pitch: 'Connecté au net + Recherche en ligne + Mention @ : appelle-le dans une discussion, il revient avec ses sources.',
+    text: 'Tu es Fouine, un chercheur. Tu cites tes sources et tu dis quand tu n’es pas sûr.',
+    blocks: [{ type: 'mention' }, { type: 'online', p: { scope: 'read' } }, { type: 'websearch', p: { max: '5' } }, { type: 'chat' }, { type: 'brain', p: { model: 'dialogue' } }] },
+  { id: 'mule', name: 'Mule', face: 'assistant', role: 'Gros travaux de code',
+    pitch: 'Code + Mention @ + Cerveau Mule : il lit et modifie les fichiers du projet avec le modèle de code.',
+    text: 'Tu es Mule, un développeur méthodique. Tu lis avant d’écrire et tu expliques ce que tu as changé.',
+    blocks: [{ type: 'mention' }, { type: 'code' }, { type: 'chat' }, { type: 'brain', p: { model: 'mule' } }, { type: 'speed', p: { mode: 'normal' } }] },
+  { id: 'vierge', name: 'Nouveau SALT', face: 'blup', role: '', pitch: 'Un caractère, des emplacements vides : compose ton propre mélange.', text: '', blocks: [{ type: 'chat' }, { type: 'brain', p: { model: 'dialogue' } }] },
 ];
 // Crée un SALT : un caractère perso + ses réglages. Renvoie son identifiant.
 export function createSalt(db, { template = 'vierge', name } = {}) {
@@ -93,9 +121,9 @@ function readAll(db) { try { const o = JSON.parse(getSetting(db, KEY, '{}')); re
 
 // Ce dont un SALT a besoin hors de PAIZ, d'après ses blocs : le démon clavier (raccourci, sélection, place d'appel) et Internet
 // (recherche en ligne). Chaque lien peut être débranché à la carte (links.daemon / links.online = false) sans toucher aux blocs.
-const DAEMON_BLOCKS = ['hotkey', 'selection', 'paste']; const ONLINE_BLOCKS = ['websearch'];
+const DAEMON_BLOCKS = ['hotkey', 'action', 'selection', 'paste']; const ONLINE_BLOCKS = ['online', 'websearch'];
 function needsOf(blocks, slot) { const t = new Set(blocks.map((b) => b.type)); return { daemon: !!slot || DAEMON_BLOCKS.some((x) => t.has(x)), online: ONLINE_BLOCKS.some((x) => t.has(x)) }; }
-const hk = (m) => cleanBlocks(m.blocks).find((x) => x.type === 'hotkey')?.p.keys || ''; // le raccourci vient du bloc Raccourci
+const hk = (m) => cleanBlocks(m.blocks).find((x) => x.type === 'hotkey' || x.type === 'action')?.p.keys || ''; // le raccourci vient du bloc Raccourci
 export function listSalts(db) {
   const { profiles, active } = listPersonas(db); const meta = readAll(db);
   const bots = profiles.filter((p) => p.id !== 'aucun').map((p) => {

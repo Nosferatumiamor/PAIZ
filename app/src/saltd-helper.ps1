@@ -5,6 +5,7 @@
 #   REG <id> <combo>        -> OK REG <id> | ERR REG <id> <message>     (combo : Ctrl+Maj+Espace, Alt+F1, 1, F2…)
 #   UNREG <id> | UNREGALL
 #   CAPTURE <req>           -> CAP <req> <b64>          (texte sélectionné dans l'appli au premier plan, vide si rien)
+#   GETCLIP <req>           -> CLIPTXT <req> <b64>      (texte du presse-papier)
 #   CLIP <req> <b64>        -> DONE <req>               (copie dans le presse-papier)
 #   PASTE <req> <b64>       -> DONE <req>               (remplace la sélection : copie puis Ctrl+V, presse-papier restauré)
 #   NOTIFY <b64titre> <b64texte>
@@ -84,6 +85,7 @@ public class SaltHost : Form {
       else if (cmd == "UNREG" && a.Length >= 2) Unreg(a[1]);
       else if (cmd == "UNREGALL") UnregAll();
       else if (cmd == "CAPTURE" && a.Length >= 2) Out("CAP " + a[1] + " " + B64(GrabSelection()));
+      else if (cmd == "GETCLIP" && a.Length >= 2) { string t = ""; try { if (Clipboard.ContainsText()) t = Clipboard.GetText(); } catch { } Out("CLIPTXT " + a[1] + " " + B64(t)); }
       else if (cmd == "CLIP" && a.Length == 3) { SetClip(Un(a[2])); Out("DONE " + a[1]); }
       else if (cmd == "PASTE" && a.Length == 3) { Paste(Un(a[2])); Out("DONE " + a[1]); }
       else if (cmd == "NOTIFY" && a.Length == 3) { var t = Un(a[2]); tray.ShowBalloonTip(6000, Un(a[1]), t.Length > 240 ? t.Substring(0, 240) + "…" : t, ToolTipIcon.None); }

@@ -50,12 +50,12 @@ const notify = (title, text) => send(`NOTIFY ${b64(title)} ${b64(text)}`);
 function onLine(db, line) {
   const [k, a, ...rest] = line.split(' '); const b = rest.join(' ');
   if (k === 'HOT') onHot(db, a).catch((e) => { D.error = e.message; notify('SALT', e.message); });
-  else if (k === 'CAP') D.wait.get(a)?.(unb64(b));
+  else if (k === 'CAP' || k === 'CLIPTXT') D.wait.get(a)?.(unb64(b));
   else if (k === 'DONE') D.wait.get(a)?.(true);
   else if (k === 'OK' && a === 'REG') D.regs[rest[0]] = 'ok';
   else if (k === 'ERR' && a === 'REG') { D.regs[rest[0]] = unb64(rest[1]); D.error = unb64(rest[1]); }
   else if (k === 'ERR') D.error = unb64(b);
-  if (k === 'CAP' || k === 'DONE') D.wait.delete(a);
+  if (k === 'CAP' || k === 'CLIPTXT' || k === 'DONE') D.wait.delete(a);
 }
 
 export async function startDaemon(db) {
@@ -150,11 +150,14 @@ async function fire(db, bot) {
   D.busy = true; const t0 = Date.now(); const run = { at: t0, id: bot.id, name: bot.name, in: '', out: '', err: '' };
   try {
     const kinds = new Set(bot.blocks.map((b) => b.type));
-    let text = '';
-    if (kinds.has('selection')) text = await ask('CAPTURE', '', 5000);
+    let text = ''; const act = bot.blocks.find((b) => b.type === 'action');
+    const fromClip = act?.p.source === 'clipboard' && !kinds.has('selection');
+    if (fromClip) text = await ask('GETCLIP', '', 3000);
+    else if (kinds.has('selection') || act) text = await ask('CAPTURE', '', 5000);
     if (!String(text).trim()) {
-      if (kinds.has('selection')) throw new Error('Rien de sélectionné : sélectionne un texte, puis recommence.');
-      throw new Error('Ce SALT n’a pas de bloc « Texte sélectionné » : rien à traiter.');
+      if (fromClip) throw new Error('Le presse-papier ne contient pas de texte.');
+      if (kinds.has('selection') || act) throw new Error('Rien de sélectionné : sélectionne un texte, puis recommence.');
+      throw new Error('Ce SALT n’a ni « Texte sélectionné » ni « Action contextuelle » : rien à traiter.');
     }
     run.in = text.slice(0, 2000);
     await ensureEngine(db);

@@ -3,7 +3,9 @@ import { wakeNotice } from './saltnotice.js';
 // qu'on enchâsse dans des emplacements, comme des matérias : vert = ce qu'il fait, bleu = quand il se réveille, jaune = où va le résultat,
 // violet = avec quoi il pense. Un clic sur un bloc de la réserve l'enchâsse dans le premier emplacement libre ; un clic sur un bloc enchâssé
 // ouvre ses réglages ; ✕ le retire. Données : /api/salt (+ /api/salt/blocks), /api/work/persona pour le texte des caractères perso.
-const KINDS = [['fonction', 'Fonctions', 'Ce qu’il fait'], ['declencheur', 'Déclencheurs', 'Quand il se réveille'], ['sortie', 'Sorties', 'Où va le résultat'], ['cerveau', 'Cerveau', 'Avec quoi il pense']];
+// raccourcis proposés : faciles à faire d'une main et rarement pris par les autres applis
+const KEYSUG = ['Ctrl+Maj+Espace', 'Alt+²', 'Ctrl+Maj+T', 'Ctrl+Maj+R', 'Alt+Q', 'F8', 'F9', 'Pause'];
+const KINDS = [['fonction', 'Fonctions', 'Ce qu’il fait'], ['declencheur', 'Déclencheurs', 'Quand il se réveille'], ['acces', 'Accès', 'Ce qu’il a le droit de toucher'], ['sortie', 'Sorties', 'Où va le résultat'], ['cerveau', 'Cerveau', 'Avec quoi il pense']];
 
 let audio = null;
 function pop(up = true) { // petit « plop » au moment d'enchâsser (WebAudio, aucun fichier)
@@ -51,7 +53,8 @@ export function initSaltCard(ctx) {
     const editor = cur ? `<div class="sc-edit k-${cd.kind}"><div class="sc-eh"><span class="sc-gem k-${cd.kind}"><i>${cd.icon}</i></span><div><b>${esc(cd.label)}</b><div class="muted small">${esc(cd.desc)}</div></div></div>
       ${cd.params.map((p) => `<label class="sc-param"><span>${esc(p.label)}</span>${p.type === 'select'
         ? `<select class="input" data-pk="${p.k}">${p.options.map(([v, l]) => `<option value="${esc(v)}" ${cur.p[p.k] === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`
-        : `<input class="input" data-pk="${p.k}" value="${esc(cur.p[p.k] || '')}" ${p.k === 'keys' ? 'placeholder="Appuie sur les touches…" readonly' : ''}>`}</label>`).join('') || '<div class="muted small">Rien à régler : il marche tel quel.</div>'}</div>`
+        : p.type === 'keys' ? `<span class="sc-keys"><input class="input" data-pk="${p.k}" value="${esc(cur.p[p.k] || '')}" placeholder="Clique ici puis appuie sur les touches…" readonly><span class="sc-ksug">${KEYSUG.map((k) => `<button data-ksug="${esc(k)}" data-kfor="${p.k}" class="${cur.p[p.k] === k ? 'on' : ''}">${esc(k)}</button>`).join('')}</span></span>`
+        : `<input class="input" data-pk="${p.k}" value="${esc(cur.p[p.k] || '')}">`}</label>`).join('') || '<div class="muted small">Rien à régler : il marche tel quel.</div>'}</div>`
       : '<div class="sc-edit empty muted small">Choisis des blocs dans la réserve ci-dessous : chacun donne une capacité à ton SALT. Clique un bloc enchâssé pour le régler.</div>';
     const pal = KINDS.map(([k, l, sub]) => `<div class="sc-kind"><div class="sc-kh"><span class="sc-dot k-${k}"></span><b>${l}</b><span class="muted small">${sub}</span></div><div class="sc-pal">${cat.blocks.filter((b) => b.kind === k).map((b) => `<button class="sc-pick" data-add="${b.type}" title="${esc(b.desc)}"><span class="sc-gem k-${k}"><i>${b.icon}</i></span><span>${esc(b.label)}</span></button>`).join('')}</div></div>`).join('');
     ov.innerHTML = `<div class="care-box sc-box"><button class="w-x" data-close="1" title="Fermer">✕</button>
@@ -107,6 +110,7 @@ export function initSaltCard(ctx) {
       if (rm) { D.blocks.splice(Number(rm.dataset.rm), 1); sel = Math.min(sel, D.blocks.length - 1); pop(false); paint(); return; }
       sel = Number(b.dataset.slot); paint();
     }; });
+    ov.querySelectorAll('[data-ksug]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); if (D.blocks[sel]) { D.blocks[sel].p[b.dataset.kfor] = b.dataset.ksug; paint(); } }; });
     ov.querySelectorAll('[data-pk]').forEach((inp) => {
       const set = () => { if (D.blocks[sel]) D.blocks[sel].p[inp.dataset.pk] = inp.value; };
       inp.onchange = set; inp.oninput = set;
@@ -137,5 +141,6 @@ export function initSaltCard(ctx) {
     try { const r = await call('/api/salt', 'POST', { create: { template } }); ctx.setFace(r.created, (cat ||= await call('/api/salt/blocks')).templates.find((t) => t.id === template)?.face || 'blup'); ctx.onSaved(); open(r.created); } catch (e) { say(e.message, 'error'); }
   }
   async function templates() { cat ||= await call('/api/salt/blocks'); return cat.templates; }
-  return { open, create, templates };
+  async function catalog() { cat ||= await call('/api/salt/blocks'); return cat; }
+  return { open, create, templates, catalog };
 }

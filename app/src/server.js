@@ -47,7 +47,8 @@ import { writeSummary, fillLevels } from './wear.js';
 import { listGroups, createGroup, deleteGroup, updateGroup, parkGroup, recallGroup } from './groups.js';
 import { linksForAll, moveInfo, moveModel, mergeRoots } from './placement.js';
 import { setupState, markSetupDone, installOpencode, opencodeJob } from './setup.js';
-import { listProjects, saveProjects, folderSize, revealFolder } from './projects.js';
+import { listProjects, saveProjects, patchProject, folderSize, revealFolder } from './projects.js';
+import { listSalts, patchSalt } from './salt.js';
 import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
 import { listShelf, shelve, restore, shelfState } from './shelf.js';
@@ -304,6 +305,12 @@ export function createServer(db) {
       if (pathname === '/api/work/projects') {
         if (req.method === 'PUT') { sendJson(res, 200, saveProjects(db, await readBody(req))); return; }
         if (req.method === 'GET') { sendJson(res, 200, listProjects(db)); return; }
+      }
+      if (req.method === 'POST' && pathname === '/api/work/projects/meta') { const b = await readBody(req); sendJson(res, 200, patchProject(db, b.dir, b)); return; }
+      // ---- SALT : les bots du NEST (écran d'accueil)
+      if (pathname === '/api/salt') {
+        if (req.method === 'GET') { sendJson(res, 200, listSalts(db)); return; }
+        if (req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, patchSalt(db, String(b.id || ''), b.patch || {})); return; }
       }
       if (req.method === 'GET' && pathname === '/api/work/projects/size') { sendJson(res, 200, await folderSize(url.searchParams.get('dir'))); return; }
       if (req.method === 'POST' && pathname === '/api/work/projects/reveal') { revealFolder((await readBody(req)).dir); sendJson(res, 200, { ok: true }); return; }

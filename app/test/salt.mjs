@@ -1,0 +1,38 @@
+// SALT et métadonnées de projet : les bots partent des caractères, le rangement des fils survit à la sauvegarde de la liste.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'paiz-salt-'));
+process.env.PAIZ_HOME = path.join(TMP, 'home');
+const { openDb } = await import('../src/db.js');
+const P = await import('../src/projects.js');
+const SALT = await import('../src/salt.js');
+const { savePersona } = await import('../src/persona.js');
+const db = openDb();
+
+let s = SALT.listSalts(db);
+assert.ok(s.bots.some((b) => b.id === 'lea' && b.face === 'lea' && b.name === 'Léa'), 'Léa devient un SALT avec son visage');
+assert.ok(!s.bots.some((b) => b.id === 'aucun'), 'le caractère vide n’est pas un bot');
+assert.equal(s.bots.find((b) => b.id === 'assistant').awake, true, 'le caractère actif est éveillé');
+s = SALT.patchSalt(db, 'hal', { awake: true, brain: 'mule', output: 'clipboard', hotkey: 'Ctrl+Alt+H', bogus: 1, mission: 'x'.repeat(999) });
+const hal = s.bots.find((b) => b.id === 'hal');
+assert.equal(hal.awake, true); assert.equal(hal.brain, 'mule'); assert.equal(hal.output, 'clipboard'); assert.equal(hal.mission.length, 300);
+assert.throws(() => SALT.patchSalt(db, 'personne', { awake: true }));
+const id = savePersona(db, { name: 'Traducteur', text: 'Tu traduis.' });
+assert.ok(SALT.listSalts(db).bots.some((b) => b.id === id && b.role === 'Tu traduis'), 'un profil perso devient un SALT');
+console.log('  ✔ SALT : bots tirés des caractères, réglages bornés');
+
+const D = 'D:\\proj\\pong';
+P.saveProjects(db, { projects: [D] });
+P.patchProject(db, D, { name: 'Pong', touch: true, groups: [{ id: 'g1', name: 'Graphismes' }], thread: { sid: 'ses_1', group: 'g1', addBot: 'lea' } });
+P.patchProject(db, D, { thread: { sid: 'ses_1', addBot: 'lea' } });
+P.patchProject(db, D, { thread: { sid: 'ses_2', archived: true } });
+P.saveProjects(db, { projects: [D, 'D:\\autre'] }); // l'interface renvoie la liste des dossiers : les métadonnées doivent rester
+const p = P.listProjects(db).projects.find((x) => x.dir === D);
+assert.equal(p.name, 'Pong'); assert.ok(p.lastAt); assert.equal(p.groups[0].name, 'Graphismes');
+assert.deepEqual(p.threads.ses_1, { group: 'g1', bots: ['lea'] }); assert.equal(p.threads.ses_2.archived, true);
+P.patchProject(db, 'D:\\neuf', { touch: true });
+assert.ok(P.listProjects(db).projects.some((x) => x.dir === 'D:\\neuf'), 'un projet inconnu est ajouté');
+console.log('  ✔ projets : nom, groupes, fils rangés et bots gardés à la sauvegarde de la liste');

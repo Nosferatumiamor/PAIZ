@@ -3,6 +3,7 @@
 import { modeControlsHtml, wireModeControls, locate } from '/modes.js';
 import { initTasksBar } from '/tasksbar.js';
 import { initMemory } from '/memory.js';
+import { initHome } from '/home.js';
 import { mountToolBudget, chooseToolProfile } from '/toolbudget.js';
 import { blip, blipSettings, setBlipSettings, VOICES, stopBlips, voiceKeyFor, setVoiceFor } from '/blips.js';
 // Une image jointe est ramenée à 1024 px sur son plus grand côté (JPEG) : un modèle de vision la découpe en morceaux,
@@ -71,6 +72,7 @@ const S = {
   trash: [], trashOpen: false,
   test: { chat: [], sending: false, max: Number(localStorage.getItem('paiz.bot.max')) || 1200, temp: localStorage.getItem('paiz.bot.temp') != null ? Number(localStorage.getItem('paiz.bot.temp')) : 0.7, sig: '' },
   tabsBy: {}, tab: 'chat', headSig: '',
+  home: true, // on arrive sur l'écran d'accueil (NEST + projets récents), plus directement sur la discussion
 };
 // Corbeille des projets : un projet jeté disparaît de la liste (avec ses conversations) mais reste restaurable 7 jours.
 // Rien n'est jamais supprimé sur le disque : le dossier du projet n'est pas touché, seules les conversations OpenCode le sont.
@@ -150,8 +152,9 @@ function openStream() {
 
 // ------------------------------------------------------------------ rendu
 function frame() {
-  root.innerHTML = `<div class="work">
+  root.innerHTML = `<div class="w-home" id="w-home"></div><div class="work">
     <aside class="work-side">
+      <button class="btn w-homebtn" id="w-homebtn" title="Retour à l'accueil : NEST et projets récents">⌂ Accueil</button>
       <button class="btn primary big" id="w-new">＋ Nouveau projet</button>
       <div id="w-newbox" class="w-newbox hidden"><input class="input" id="w-dir" placeholder="Dossier, ex. D:/005-GIT/mon-projet"><button class="btn" id="w-browse" title="Parcourir les dossiers">📁 Parcourir…</button><button class="btn primary" id="w-dirok">Créer</button></div>
       <button class="btn w-testbtn" id="w-testbtn" title="Discuter avec le modèle chargé, sans projet ni session">🧪 Test</button>
@@ -185,6 +188,7 @@ function frame() {
   $('#w-new').onclick = () => { $('#w-newbox').classList.toggle('hidden'); $('#w-dir').value ||= localStorage.getItem('paiz.workdir') || ''; $('#w-dir').focus(); };
   $('#w-dirok').onclick = () => startProject($('#w-dir').value.trim());
   $('#w-testbtn').onclick = openTest;
+  $('#w-homebtn').onclick = () => setHome(true);
   $('#w-archbtn').onclick = openArchive;
   $('#w-tbbtn').onclick = () => { $('#w-tb').classList.remove('hidden'); mountToolBudget($('#w-tb-body')); };
   $('#w-tb-x').onclick = () => $('#w-tb').classList.add('hidden');
@@ -246,7 +250,7 @@ function frame() {
       const body = p?.builtin ? { active: id } : { save: { id: p ? id : undefined, name: $('#w-per-name').value, text: $('#w-per-text').value }, activate: true };
       S.per = await call('/api/work/persona', 'POST', body);
       say(`Caractère appliqué : ${S.per.profiles.find((x) => x.id === S.per.active)?.name}`);
-      $('#w-per').classList.add('hidden'); renderHead();
+      $('#w-per').classList.add('hidden'); renderHead(); HOME.reloadSalts();
     } catch (e) { say(e.message, 'error'); }
   };
   $('#w-per-del').onclick = async () => {
@@ -274,13 +278,14 @@ function fillPersona(id) {
   $('#w-per-name').readOnly = !!p.builtin; $('#w-per-text').readOnly = !!p.builtin; $('#w-per-del').disabled = !!p.builtin;
   $('#w-per-apply').textContent = p.builtin ? 'Appliquer' : 'Enregistrer et appliquer';
 }
-async function openPersona() {
+async function openPersona(pick) {
   await loadPersona(); if (!S.per) return;
   S.markFace?.();
   if ($('#w-per-emoji')) { $('#w-per-emoji').checked = S.per.opts?.emoji !== false; $('#w-per-aware').checked = S.per.opts?.aware !== false; $('#w-per-nsfw').checked = S.per.opts?.nsfw === true; $('#w-per-time').checked = S.per.opts?.time !== false; }
   $('#w-per-sel').innerHTML = S.per.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.id === S.per.active ? ' (actif)' : ''}</option>`).join('');
-  fillPersona(S.per.active);
+  fillPersona(typeof pick === 'string' ? pick : S.per.active);
   $('#w-per').classList.remove('hidden');
+  if (pick === null) $('#w-per-new').click(); // « Nouveau SALT » : un nouveau caractère
 }
 // ---- fermeture d'un projet : overlay « corbeille ou effacer »
 let delDir = null; let delSess = null;
@@ -355,7 +360,7 @@ function renameProject(dir, anchor) {
   const inp = document.createElement('input'); inp.className = 'input w-rename'; inp.value = projName(dir);
   anchor.style.display = 'none'; anchor.insertAdjacentElement('afterend', inp); inp.focus(); inp.select();
   let done = false;
-  const end = (ok) => { if (done) return; done = true; const v = inp.value.trim(); inp.remove(); anchor.style.display = ''; S.renaming = false; if (ok) { const a = loadAliases(); if (v && v !== base(dir)) a[normDir(dir)] = v; else delete a[normDir(dir)]; try { localStorage.setItem('paiz.projAlias', JSON.stringify(a)); } catch { /* ok */ } } renderList(); };
+  const end = (ok) => { if (done) return; done = true; const v = inp.value.trim(); inp.remove(); anchor.style.display = ''; S.renaming = false; if (ok) { const a = loadAliases(); if (v && v !== base(dir)) a[normDir(dir)] = v; else delete a[normDir(dir)]; try { localStorage.setItem('paiz.projAlias', JSON.stringify(a)); } catch { /* ok */ } call('/api/work/projects/meta', 'POST', { dir, name: v && v !== base(dir) ? v : '' }).catch(() => {}); } renderList(); };
   inp.onkeydown = (e) => { if (e.key === 'Enter') end(true); else if (e.key === 'Escape') end(false); e.stopPropagation(); };
   keepFocus(inp, end);
 }
@@ -603,8 +608,8 @@ function renderHead() {
   const html = `<div class="w-tabs"><button class="w-tab ${S.tab === 'chat' ? 'active' : ''}" data-tab="chat" title="Retour à la conversation">${title}</button>${tabs.map((t) => `<div class="w-tab ${S.tab === t.id ? 'active' : ''} ${t.fresh ? 'new' : ''}" data-tab="${t.id}" title="${esc(t.title)}">🖼 <span class="w-tab-t">${esc(t.title)}</span><button class="w-tab-x" data-closetab="${t.id}" title="Fermer l'aperçu">✕</button></div>`).join('')}<span class="grow"></span>${modelBtn}${gear}</div>`;
   if (html !== S.headSig) {
     S.headSig = html; $('#w-head').innerHTML = html; TB?.refreshTodo?.();
-    $('#w-pergear').onclick = openPersona; paintFace();
-    if ($('#w-face')) $('#w-face').onclick = openPersona;
+    $('#w-pergear').onclick = () => openPersona(); paintFace();
+    if ($('#w-face')) $('#w-face').onclick = () => openPersona();
     $('#w-vol').oninput = (e) => { const v = Number(e.target.value) / 100; setBlipSettings({ vol: v }); const i = e.target.parentElement.querySelector('i'); if (i) i.style.width = `${e.target.value}%`; };
     $('#w-vol').onchange = (e) => { if (!blipSettings().on) { setBlipSettings({ on: true }); renderHead(); } blip('Volume.', S.per?.active, true); };
     $('#w-eye').onclick = async () => { const nx = { live: 'demand', demand: 'off', off: 'live' }[S.eye?.mode || 'demand']; try { S.eye = await call('/api/eye', 'POST', { mode: nx }); say({ live: 'Œil toujours prêt : il se charge maintenant (processeur, ~2,5 Go de RAM).', demand: 'Œil à la demande : chargé pour une image, déchargé après 10 min.', off: 'Œil éteint : les images ne seront pas vues.' }[nx]); } catch (e) { say(e.message, 'error'); } renderHead(); };
@@ -903,7 +908,7 @@ function renderAll() { renderList(); renderHead(); renderChat(true); renderContr
 
 // ------------------------------------------------------------------ actions
 async function refreshSessions() {
-  try { const r = await call('/oc/session?limit=200&order=desc'); S.sessions = r.data || []; autoRegister(); renderList(); renderHead(); renderTest(); } catch { /* serveur pas prêt */ }
+  try { const r = await call('/oc/session?limit=200&order=desc'); S.sessions = r.data || []; autoRegister(); renderList(); renderHead(); renderTest(); if (S.home) HOME.render(true); } catch { /* serveur pas prêt */ }
   if (!S.purged) { S.purged = true; purgeTrash().catch(() => {}); }
 }
 async function openSession(id) {
@@ -969,6 +974,7 @@ async function sendNow(text, files, fromComposer) {
     renderChat(true);
     if (fromComposer) { ta.value = ''; S.files = []; renderThumbs(); }
     S.busy = true; S.execStart = Date.now();
+    if (sessionDir()) call('/api/work/projects/meta', 'POST', { dir: sessionDir(), touch: true, thread: { sid: id, addBot: S.per?.active || '' } }).catch(() => {}); // date du projet + bot impliqué (accueil)
     await call('/api/work/prompt', 'POST', { sessionID: id, text, files });
     renderAll();
   } catch (e) { S.busy = false; say(e.message, 'error'); renderControls(); }
@@ -989,6 +995,7 @@ async function resume() {
 async function poll() {
   try { S.st = await call('/api/work/state'); } catch { return; }
   if (!root.closest('.view.active')) return;
+  if (S.home) { if (Date.now() - (S.homeAt || 0) > 2500) { S.homeAt = Date.now(); HOME.refresh(); } else HOME.render(); }
   renderControls(); renderBar(); renderStart(); renderHead(); renderTest();
   if (S.running.size) { // un programme lancé d'ici peut avoir été fermé à la main : le bouton « Arrêter » redevient « Lancer »
     try { const r = await call('/api/work/run/state'); const alive = new Set(r.running.map((x) => x.toLowerCase())); const before = S.running.size; S.running = new Set([...S.running].filter((k) => alive.has(k))); if (S.running.size !== before) { S.rendered = []; renderChat(true); } } catch { /* serveur pas prêt */ }
@@ -1000,10 +1007,38 @@ const TB = initTasksBar({ root, call, say, esc, nf, copyText, getMsgs: () => S.m
 const { renderTasks, pollTasks } = TB;
 initMemory({ root, call, say, esc, getDir: () => sessionDir(), getMsgs: () => S.msgs });
 
+// ---- écran d'accueil : NEST (SALT) + projets récents
+function setHome(on) {
+  S.home = !!on; root.dataset.home = S.home ? '1' : '';
+  if (S.home) { S.homeAt = Date.now(); HOME.refresh(); } else { renderAll(); $('#w-text')?.focus(); }
+}
+// ouvrir un projet : son fil le plus récent, sinon une nouvelle session dans son dossier
+function openProject(dir) {
+  const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id)).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
+  if (inTrash(dir)) { S.trash = S.trash.filter((t) => t.sid || normDir(t.dir) !== normDir(dir)); saveTrash(); }
+  call('/api/work/projects/meta', 'POST', { dir, touch: true }).catch(() => {});
+  setHome(false);
+  if (ss[0]) openSession(ss[0].id); else startProject(dir);
+}
+async function newProject() {
+  try { const d = await call('/api/pick-folder', 'POST', { start: localStorage.getItem('paiz.workdir') || '' }); if (d.path) { call('/api/work/projects/meta', 'POST', { dir: d.path, touch: true }).catch(() => {}); setHome(false); startProject(d.path); } }
+  catch (e) { say(e.message, 'error'); }
+}
+// « parler avec » un SALT : son caractère devient celui de la discussion, puis on ouvre le projet le plus récent (ou le mode Test)
+async function talkTo(id, dir) {
+  try { S.per = await call('/api/work/persona', 'POST', { active: id }); await call('/api/salt', 'POST', { id, patch: { awake: true } }); } catch (e) { say(e.message, 'error'); return; }
+  S.headSig = ''; renderHead(); paintFace();
+  if (dir) openProject(dir); else { setHome(false); openTest(); }
+}
+const HOME = initHome({
+  el: null, call, say, esc, getS: () => S, faceOf: (id) => faceOf(id), aliasOf: (d) => loadAliases()[normDir(d)],
+  inTrash, sessTrashed, openProject, newProject, talkTo, openPersona: (id) => openPersona(id), startService,
+});
+
 let started = false; let timer = null; let opening = false;
 async function open() {
   if (opening) return; opening = true;
-  if (!started) { started = true; frame(); renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
+  if (!started) { started = true; frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
   try {
     await poll();
     if (S.st?.oc?.running && !S.ready) { S.ready = true; openStream(); await refreshSessions(); }

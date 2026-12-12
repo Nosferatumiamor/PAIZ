@@ -26,10 +26,34 @@ export function saveProjects(db, body = {}) {
   for (const d of Array.isArray(body.projects) ? body.projects : old.projects.map((p) => p.dir)) {
     const dir = String(typeof d === 'string' ? d : d?.dir || '').trim(); const k = norm(dir);
     if (!dir || seen.has(k)) continue; seen.add(k);
-    projects.push({ dir, addedAt: byKey.get(k)?.addedAt || now });
+    const prev = byKey.get(k) || {};
+    projects.push({ ...pickMeta(prev), dir, addedAt: prev.addedAt || now }); // le nom, les groupes et les fils rangés suivent le projet
   }
   const trash = Array.isArray(body.trash) ? body.trash.filter((t) => t && typeof t.dir === 'string').slice(0, 500) : old.trash;
   write(db, { projects, trash });
+  return listProjects(db);
+}
+
+// ---- métadonnées d'un projet (écran d'accueil, colonne des fils) : nom affiché, dernière activité, groupes, rangement des fils.
+// Elles vivent dans la même clé que la liste des projets ; un projet inconnu est ajouté. Rien n'est jamais supprimé d'une session OpenCode ici.
+const META = ['name', 'lastAt', 'groups', 'threads'];
+function pickMeta(p) { const o = {}; for (const k of META) if (p[k] !== undefined) o[k] = p[k]; return o; }
+const cleanId = (v) => String(v || '').replace(/[^\w.-]/g, '').slice(0, 80);
+export function patchProject(db, dir, patch = {}) {
+  const d = String(dir || '').trim(); if (!d) throw new Error('Projet sans dossier.');
+  const o = read(db); let p = o.projects.find((x) => norm(x.dir) === norm(d));
+  if (!p) { p = { dir: d, addedAt: new Date().toISOString() }; o.projects.unshift(p); }
+  if (typeof patch.name === 'string') { const n = patch.name.trim().slice(0, 80); if (n) p.name = n; else delete p.name; }
+  if (patch.touch) p.lastAt = new Date().toISOString();
+  if (Array.isArray(patch.groups)) p.groups = patch.groups.filter((g) => g && cleanId(g.id)).slice(0, 50).map((g) => ({ id: cleanId(g.id), name: String(g.name || 'Groupe').slice(0, 60), open: g.open !== false }));
+  const t = patch.thread;
+  if (t && cleanId(t.sid)) {
+    const th = (p.threads ||= {}); const e = (th[cleanId(t.sid)] ||= {});
+    if ('group' in t) { if (t.group) e.group = cleanId(t.group); else delete e.group; }
+    if ('archived' in t) { if (t.archived) e.archived = true; else delete e.archived; }
+    if (t.addBot) { const b = cleanId(t.addBot); e.bots = [...new Set([...(e.bots || []), b])].slice(-12); }
+  }
+  write(db, o);
   return listProjects(db);
 }
 

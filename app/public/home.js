@@ -280,14 +280,14 @@ export function initHome(ctx) {
     if (!home || !nav || matchMedia('(prefers-reduced-motion: reduce)').matches) { go(); return; }
     home.style.setProperty('--lift', `${Math.round(14 - nav.getBoundingClientRect().top)}px`);
     home.classList.remove('first'); home.classList.add('z-leave'); H.drag = { leaving: true }; // bloque les redessins pendant l'animation
-    setTimeout(() => { H.drag = null; H.sig = ''; go(); }, 480);
+    setTimeout(() => { H.drag = null; H.sig = ''; go(); }, 240);
   }
   document.addEventListener('mousedown', (e) => { if (H.drop && el?.isConnected && !e.target.closest('.h-search')) { H.drop = false; H.all = false; render(true); } });
   let busy = false;
   async function refresh() { if (busy) return; busy = true; try { await load(); render(); } finally { busy = false; } }
   return {
     attach: (node) => { el = node; refresh(); }, render, refresh,
-    enter: () => { H.shown = false; H.sig = ''; refresh().then(() => render(true)); }, // retour à l'accueil : fondu d'entrée rejoué
+    enter: () => { H.shown = false; H.sig = ''; render(true); refresh(); }, // retour à l'accueil : dessiné tout de suite avec ce qu'on sait, mis à jour quand les données arrivent
     reloadSalts: async () => { H.salts = await call('/api/salt').catch(() => H.salts); render(true); },
     preheatDir: preDir, setPreheat, loadPreheat: async () => { try { H.pre = (await call('/api/work/preheat')).preheat; } catch { /* serveur pas prêt */ } },
   };

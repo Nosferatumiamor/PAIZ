@@ -1078,8 +1078,8 @@ tr.row-quant > td { background: rgba(251, 146, 60, .08); }
 
 /* ---------- Accueil épuré (zen) ---------- */
 .z-home { position: relative; max-width: 1180px; margin: 0 auto; padding: 4vh 8px 120px; display: flex; flex-direction: column; align-items: stretch; gap: 5vh; }
-.z-home.first { animation: z-in .7s ease-out; }
-@keyframes z-in { from { opacity: 0; } }
+.z-home.first { animation: z-in .22s ease-out; }
+@keyframes z-in { from { opacity: .3; } }
 .z-hero { display: flex; flex-direction: column; align-items: center; gap: 6px; }
 .z-logo { height: 58px; width: auto; opacity: .92; animation: z-float 7s ease-in-out infinite; }
 .z-title { margin: 0; font: 800 clamp(54px, 7vw, 84px)/1 var(--display, sans-serif); letter-spacing: .08em; color: var(--text); }
@@ -1150,9 +1150,9 @@ body.z-dragging, body.z-dragging * { cursor: grabbing !important; user-select: n
 body.z-dragging .z-more { opacity: 0 !important; pointer-events: none !important; }
 .z-proj.z-over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); transform: scale(1.02); }
 /* sortie de l'accueil vers un autre écran */
-.z-home.z-leave .z-nav { transform: translateY(var(--lift, -200px)); transition: transform .45s cubic-bezier(.5, 0, .2, 1); }
-.z-home.z-leave .z-logo, .z-home.z-leave .z-title { opacity: 0; transform: scale(.92); transition: opacity .3s, transform .35s; animation: none; }
-.z-home.z-leave .z-nest, .z-home.z-leave .z-projs, .z-home.z-leave .z-preheat { opacity: 0; transition: opacity .3s; }
+.z-home.z-leave .z-nav { transform: translateY(var(--lift, -200px)); transition: transform .24s cubic-bezier(.5, 0, .2, 1); }
+.z-home.z-leave .z-logo, .z-home.z-leave .z-title { opacity: 0; transform: scale(.92); transition: opacity .18s, transform .22s; animation: none; }
+.z-home.z-leave .z-nest, .z-home.z-leave .z-projs, .z-home.z-leave .z-preheat { opacity: 0; transition: opacity .18s; }
 .z-title { transition: opacity .3s, transform .35s; }
 .z-nav button.on { color: var(--text); position: relative; }
 .z-nav button.on::after { content: ""; position: absolute; left: 50%; bottom: 1px; width: 18px; height: 3px; border-radius: 3px; background: var(--accent); transform: translateX(-50%); }

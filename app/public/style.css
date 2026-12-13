@@ -1439,3 +1439,14 @@ body.v2 .work-chat-wrap .w-face { top: 48px; }
 .w-ask-net{color:#e0b85a;font-size:12px}
 .w-ask-cmd{margin:4px 0 8px;padding:6px 8px;background:rgba(0,0,0,.35);border-radius:6px;font-size:12px;white-space:pre-wrap;word-break:break-all;max-height:160px;overflow:auto}
 .w-ask-b{display:flex;gap:6px;flex-wrap:wrap}
+
+/* son des voix dans la barre de la discussion ; pré-chauffe à côté des jauges du haut */
+.w-snd{display:inline-flex;align-items:center;gap:4px;margin-right:8px}
+.w-sndb{background:none;border:0;cursor:pointer;font-size:15px;padding:2px 4px;opacity:.85}
+.w-sndb:hover{opacity:1}
+.w-snd input[type=range]{width:70px;accent-color:#4fd1c5}
+.w-snd input[type=range]:disabled{opacity:.35}
+.v2-quick:empty{display:none}
+.v2-quick{display:inline-flex;align-items:center;margin-right:10px}
+.v2-qpre{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted,#9aa);cursor:pointer;white-space:nowrap}
+@media (max-width:1150px){.v2-qpt{display:none}}

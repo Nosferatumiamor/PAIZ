@@ -879,6 +879,16 @@ function renderChat(force) {
   };
   if (force) run(); else raf = requestAnimationFrame(run);
 }
+// Pré-chauffe du salon ouvert, dans la barre du haut à côté des jauges (garde le modèle et le service prêts d'avance)
+function renderQuick(s) {
+  const q = document.getElementById('v2-quick'); if (!q) return;
+  const dir = S.home ? '' : (s?.location?.directory || S.folder || '');
+  if (!dir) { if (q.dataset.sig !== '') { q.dataset.sig = ''; q.innerHTML = ''; } return; }
+  const on = normDir(dir) === normDir(HOME.preheatDir() || '');
+  const sig = `${dir}|${on}`; if (q.dataset.sig === sig) return; q.dataset.sig = sig;
+  q.innerHTML = `<label class="v2-qpre" title="Pré-chauffe : garde le service et le modèle prêts d’avance pour ce salon, même au démarrage de PAIZ (un seul salon à la fois). Le premier message répond sans attendre le chargement."><span class="v2-qpt">Pré-chauffe</span> ${switchHtml('v2-qpre', on, on ? 'Couper la pré-chauffe' : 'Pré-chauffer ce salon')}</label>`;
+  q.querySelector('#v2-qpre').onclick = async (e) => { const sw = e.currentTarget; sw.classList.toggle('on', !on); sw.disabled = true; await HOME.setPreheat(on ? '' : dir); q.dataset.sig = 'x'; renderQuick(S.sessions.find((x) => x.id === S.cur)); };
+}
 function renderHead() {
   if (S.renaming) return;
   const s = S.sessions.find((x) => x.id === S.cur);
@@ -888,14 +898,21 @@ function renderHead() {
   if (S.tab !== 'chat' && !tabs.some((x) => x.id === S.tab)) S.tab = 'chat';
   const chatTitle = (S.cur || S.folder ? `<b>${esc(s?.title || 'Nouvelle session')}</b> <span class="muted">${esc(s?.location?.directory || S.folder)}</span>` : (S.st?.oc?.running ? `<b>🧪 Test :</b> ${testModelHtml()} <span class="muted">· aucun projet ni session sélectionné</span>` : '<span class="muted">Sélectionne un projet et une session.</span>'));
   const title = chatTitle;
-  const html = `<div class="w-tabs"><button class="w-tab ${S.tab === 'chat' ? 'active' : ''}" data-tab="chat" title="Retour à la conversation">${title}</button>${tabs.map((t) => `<div class="w-tab ${S.tab === t.id ? 'active' : ''} ${t.fresh ? 'new' : ''}" data-tab="${t.id}" title="${esc(t.title)}">🖼 <span class="w-tab-t">${esc(t.title)}</span><button class="w-tab-x" data-closetab="${t.id}" title="Fermer l'aperçu">✕</button></div>`).join('')}<span class="grow"></span>${modelBtn}</div>`;
+  // son des voix (bips) : coupure et volume toujours à portée de main
+  const snd = blipSettings();
+  const sndCtl = `<span class="w-snd" title="Sons des voix (bips pendant que le texte s’affiche)"><button class="w-sndb" id="w-sndb" title="${snd.on ? 'Couper le son des voix' : 'Remettre le son des voix'}">${snd.on ? (snd.vol > 0.5 ? '🔊' : '🔉') : '🔇'}</button><input type="range" id="w-sndv" min="0" max="100" value="${Math.round(snd.vol * 100)}" title="Volume des voix" ${snd.on ? '' : 'disabled'}></span>`;
+  const html = `<div class="w-tabs"><button class="w-tab ${S.tab === 'chat' ? 'active' : ''}" data-tab="chat" title="Retour à la conversation">${title}</button>${tabs.map((t) => `<div class="w-tab ${S.tab === t.id ? 'active' : ''} ${t.fresh ? 'new' : ''}" data-tab="${t.id}" title="${esc(t.title)}">🖼 <span class="w-tab-t">${esc(t.title)}</span><button class="w-tab-x" data-closetab="${t.id}" title="Fermer l'aperçu">✕</button></div>`).join('')}<span class="grow"></span>${sndCtl}${modelBtn}</div>`;
   if (html !== S.headSig) {
     S.headSig = html; $('#w-head').innerHTML = html; TB?.refreshTodo?.();
     paintFace();
     if ($('#w-face')) $('#w-face').onclick = () => CARD.open(S.per?.active || 'assistant'); // la fiche SALT (nouvelle), plus l'ancienne
     if ($('#w-modelbtn')) $('#w-modelbtn').onclick = openModelMenu;
+    $('#w-sndb').onclick = () => { const on = !blipSettings().on; setBlipSettings({ on }); if (!on) stopBlips(); S.headSig = ''; renderHead(); };
+    $('#w-sndv').oninput = (e) => { setBlipSettings({ vol: Number(e.target.value) / 100 }); const b = $('#w-sndb'); if (b) b.textContent = Number(e.target.value) > 50 ? '🔊' : '🔉'; };
+    $('#w-sndv').onchange = () => { blip('Volume.', S.per?.active, true); S.headSig = ''; renderHead(); };
     $('#w-head').querySelectorAll('[data-tab]').forEach((el) => { el.onclick = (e) => { const x = e.target.closest('[data-closetab]'); if (x) { S.tabsBy[S.cur || ''] = (S.tabsBy[S.cur || ''] || []).filter((q) => q.id !== x.dataset.closetab); if (S.tab === x.dataset.closetab) S.tab = 'chat'; S.headSig = ''; renderHead(); return; } if (S.tab === el.dataset.tab) return; S.tab = el.dataset.tab; S.headSig = ''; renderHead(); }; });
   }
+  renderQuick(s);
   syncPrev();
   window.paizActiveDir = (S.cur || S.folder) ? (s?.location?.directory || S.folder || '') : ''; // lu par l'onglet Découvrir (destination « projet actif »)
   $('#w-hint')?.classList.toggle('hidden', !!(S.cur || S.folder) || testOn());

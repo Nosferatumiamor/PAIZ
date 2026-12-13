@@ -155,7 +155,7 @@ async function agentRun(db, t, ac, rid) {
   const W = await import('./work.js');
   const dir = agentDir(t); const cloud = isCloud(t.model);
   t.note = cloud ? 'Envoi au modèle cloud gratuit…' : 'Ouverture d’une session dans le dossier du projet…'; t.workDir = dir; save(true);
-  const s = await W.createSession(db, dir, 'Tâche : ' + t.title);
+  const s = await W.createSession(db, dir, 'Tâche : ' + t.title, t.files || []);
   t.sessionID = s.id;
   if (cloud) await W.setSessionModel(s.id, 'opencode', t.model.slice(6));
   else if (t.model && t.model !== 'chat') await W.setSessionModel(s.id, 'paiz', 'mule'); // modèle choisi pour la tâche = second moteur

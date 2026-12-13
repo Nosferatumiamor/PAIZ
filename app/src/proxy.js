@@ -3,7 +3,7 @@
 import { logUseByPath, programOf } from './usage.js';
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { engineConfig, currentModel, auxPort, isOfficial, engineReady, onBeforeOfficialStop } from './engine.js';
+import { engineConfig, currentModel, auxPort, isOfficial, engineReady, onBeforeOfficialStop, ensureEngineUp } from './engine.js';
 import { capturePrefix } from './warm.js';
 import { getSetting } from './db.js';
 import { describeImage } from './eye.js';
@@ -367,7 +367,12 @@ export async function proxyV1(db, req, res, pathname, search) {
   res.on('close', finish);
   let up; let cur = null; // cur = connexion moteur courante (change si on se rattache après une chute du moteur)
   try {
-    up = await upstream(upPort, `${pathname}${search || ''}`, req.method, { 'Content-Type': req.headers['content-type'] || 'application/json' }, ['GET', 'HEAD'].includes(req.method) ? null : body);
+    const go = () => upstream(upPort, `${pathname}${search || ''}`, req.method, { 'Content-Type': req.headers['content-type'] || 'application/json' }, ['GET', 'HEAD'].includes(req.method) ? null : body);
+    try { up = await go(); } catch (e) {
+      // moteur éteint au moment d'un message : on le recharge (dernier modèle) et on réessaie, au lieu d'échouer
+      if (mule || !track || !(await ensureEngineUp(db))) throw e;
+      up = await go();
+    }
     cur = up;
     if (track) track.cancel = () => { try { cur.cancel(); } catch { /* fermé */ } };
   } catch {

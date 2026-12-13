@@ -285,6 +285,24 @@ export async function autoloadLast(db, { minFreeMb = 6000 } = {}) {
   await startEngine(db, { asset });
   return { started: asset.id };
 }
+// Un message arrive et le moteur est éteint : on recharge le dernier modèle (l'utilisateur vient de parler, il attend une réponse)
+// puis on attend qu'il réponde. false si aucun modèle n'est mémorisé ou si le moteur meurt en chargeant.
+export async function ensureEngineUp(db, maxMs = 15 * 60e3) {
+  const cfg = engineConfig(db);
+  if (await engineHealth(cfg)) return true;
+  if (!(proc && proc.exitCode === null)) {
+    const id = Number(getSetting(db, 'work.lastAsset', 0) || current?.assetId || 0); const asset = id ? getAsset(db, id) : null;
+    if (!asset || !asset.abs_path || !fs.existsSync(asset.abs_path)) return false;
+    console.log(`[paiz] message reçu moteur éteint : rechargement de ${asset.name || asset.id}`);
+    await startEngine(db, { asset });
+  }
+  for (const t0 = Date.now(); Date.now() - t0 < maxMs;) {
+    if (await engineHealth(cfg)) return true;
+    if (!proc || proc.exitCode !== null) return false;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return false;
+}
 // Conversations parallèles à la demande : chaque slot garde un cache KV en VRAM (~2 Go à 16 k), donc le moteur tourne avec 1 slot et n'en ouvre un
 // deuxième que quand une tâche de fond en a besoin (relance du moteur, la conversation en cours est reprise depuis sa sauvegarde).
 export async function ensureSlots(db, n) {

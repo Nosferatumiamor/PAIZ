@@ -27,4 +27,6 @@ assert.equal(fs.readFileSync(path.join(mv[0].to, 'note.txt'), 'utf8'), 'x');
 const pv = listProjects(db).projects.find((p) => p.dir === mv[0].to); assert.deepEqual(pv.bots, ['hal']); assert.equal(pv.name, 'Vieux');
 assert.ok(fs.readdirSync(tmp).some((f) => /^dispenser\.avant-salons-/.test(f)), 'sauvegarde de la base avant le déplacement');
 assert.equal(migrateSalons(db).length, 0);
+// un salon est un dépôt git (sans commit) : c'est ce qui rend « Revenir ici » possible
+{ const { spawnSync } = await import('node:child_process'); if (spawnSync('git', ['--version']).status === 0) { const { newSalon } = await import('../src/salons.js'); const g = newSalon(db, { name: 'Git', bots: ['hal'] }); assert.ok(fs.existsSync(path.join(g.dir, '.git')), 'salon = dépôt git'); } }
 console.log('salons : ok');

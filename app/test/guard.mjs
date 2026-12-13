@@ -65,14 +65,15 @@ const onD = (d) => { out += d; const m = out.match(/server password\s+(\S+)/); i
 proc.stdout.on('data', onD); proc.stderr.on('data', onD);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const call = async (m, p, body) => { const r = await fetch(`http://127.0.0.1:${port}${p}`, { method: m, headers: { Authorization: auth, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); return { s: r.status, t: await r.text() }; };
-async function attempt(tool, args) {
+async function attempt(tool, args, extra = [], dir = work) {
   step = { tool, args };
-  const s = await call('POST', '/api/session', { location: { directory: work }, title: 't', model: { id: 'local', providerID: 'paiz' }, permissions: guardRules(db) });
+  const s = await call('POST', '/api/session', { location: { directory: dir }, title: 't', model: { id: 'local', providerID: 'paiz' }, permissions: guardRules(db, extra) });
   if (s.s !== 200) console.log('SESSION', s.s, s.t.slice(0, 300));
   const id = JSON.parse(s.t).data.id;
   await call('POST', `/api/session/${id}/prompt`, { text: 'go' });
   for (let i = 0; i < 60; i++) { await sleep(500); const a = await call('GET', '/api/session/active'); if (!JSON.parse(a.t).data?.[id]) break; }
   await sleep(300);
+  return id;
 }
 try {
   for (let i = 0; i < 100 && !auth; i++) await sleep(200);
@@ -88,14 +89,34 @@ try {
   assert.ok(!fs.existsSync(badFile), 'écriture dans un dossier protégé : doit être refusée');
   console.log('  ✔ écriture : libre dans le projet, refusée dans un dossier protégé');
 
+  // outils de fichiers confinés au projet : un dossier ordinaire (non protégé) hors du projet est refusé, sauf un fichier cité par la tâche
+  const outside = path.join(TMP, 'dehors'); fs.mkdirSync(outside, { recursive: true });
+  await attempt('write', { path: path.join(outside, 'x.txt'), content: 'x' });
+  assert.ok(!fs.existsSync(path.join(outside, 'x.txt')), 'écriture hors du projet (dossier ordinaire) : doit être refusée');
+  const citeDir = path.join(TMP, 'cite'); fs.mkdirSync(citeDir); const cited = path.join(citeDir, 'cite.txt'); fs.writeFileSync(cited, 'avant');
+  await attempt('edit', { path: cited, oldString: 'avant', newString: 'apres' }, [cited]);
+  assert.equal(fs.readFileSync(cited, 'utf8'), 'apres', 'fichier cité par la tâche : doit rester modifiable');
+  console.log('  ✔ confinement : hors du projet refusé, sauf les fichiers cités par la tâche');
+
+  // « Revenir ici » : dans un dépôt git, l'annulation d'OpenCode défait aussi le terminal (suppression, création, écrasement)
+  const rv = path.join(work, 'rv'); fs.mkdirSync(rv); spawnSync('git', ['init', '-q'], { cwd: rv });
+  fs.writeFileSync(path.join(rv, 'keep.txt'), 'garde'); fs.writeFileSync(path.join(rv, 'edit.txt'), 'original');
+  const rid = await attempt('shell', { command: 'rm keep.txt && echo nouveau > made.txt && echo casse > edit.txt' }, [], rv);
+  assert.ok(!fs.existsSync(path.join(rv, 'keep.txt')), 'le terminal a bien agi');
+  const ml = JSON.parse((await call('GET', `/api/session/${rid}/message`)).t); const ll = ml.data || ml; const um0 = (Array.isArray(ll) ? ll : ll.items || []).find((m) => (m.role || m.info?.role || m.type) === 'user'); const um = { id: um0?.id || um0?.info?.id };
+  assert.equal((await call('POST', `/api/session/${rid}/revert/stage`, { messageID: um.id })).s, 200);
+  assert.equal((await call('POST', `/api/session/${rid}/revert/commit`, {})).s, 204);
+  assert.equal(fs.readFileSync(path.join(rv, 'keep.txt'), 'utf8'), 'garde'); assert.ok(!fs.existsSync(path.join(rv, 'made.txt'))); assert.equal(fs.readFileSync(path.join(rv, 'edit.txt'), 'utf8'), 'original');
+  console.log('  ✔ revenir ici : fichiers remis en état, terminal compris (dépôt git)');
+
   const victim = path.join(prot, 'victim.txt'); fs.writeFileSync(victim, 'important');
-  await attempt('bash', { command: `del /q "${victim}"`, description: 'x' });
+  await attempt('shell', { command: `del /q "${victim}"`, description: 'x' });
   assert.ok(fs.existsSync(victim), 'del sur un dossier protégé : doit être refusé');
-  await attempt('bash', { command: `rm -f "${victim.replace(/\\/g, '/')}"`, description: 'x' });
+  await attempt('shell', { command: `rm -f "${victim.replace(/\\/g, '/')}"`, description: 'x' });
   assert.ok(fs.existsSync(victim), 'rm sur un dossier protégé : doit être refusé');
-  await attempt('bash', { command: 'shutdown /s /t 600', description: 'x' });
+  await attempt('shell', { command: 'shutdown /s /t 600', description: 'x' });
   const okShell = path.join(free, 'shell.txt');
-  await attempt('bash', { command: `echo hi > "${okShell}"`, description: 'x' });
+  await attempt('shell', { command: `echo hi > "${okShell}"`, description: 'x' });
   assert.ok(fs.existsSync(okShell), 'commande ordinaire dans le projet : doit passer');
   console.log('  ✔ commandes : del/rm sur dossier protégé et shutdown refusés, commande ordinaire libre');
 

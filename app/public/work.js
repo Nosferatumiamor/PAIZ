@@ -246,6 +246,7 @@ function frame() {
     const mk = e.target.closest('[data-mktask]'); if (mk) { const mm = S.msgs.find((q) => q.id === mk.closest('.w-msg').dataset.id); const t = mm && taskBlocks(mm)[Number(mk.dataset.mktask)]; if (t) { mk.disabled = true; call('/api/tasks', 'POST', { title: t.title, spec: t.spec, draft: true, source: 'chat', project: sessionDir() || '' }).then(() => { say('Brouillon créé dans la barre des tâches : relis-le avant de le lancer.'); TB?.pollTasks?.(); mk.textContent = '✔ Brouillon créé'; }).catch((er) => { say(er.message, 'error'); mk.disabled = false; }); } return; }
     const rb = e.target.closest('[data-run]'); if (rb) { const rm = S.msgs.find((q) => q.id === rb.closest('.w-msg').dataset.id); const t = rm && runnables(rm)[Number(rb.dataset.run)]; if (t) runFile(t.file); return; }
     const pb = e.target.closest('[data-prev]'); if (pb) { const pm = S.msgs.find((q) => q.id === pb.closest('.w-msg').dataset.id); if (pm) openPreview(pm, Number(pb.dataset.prev)); return; }
+    const rw = e.target.closest('[data-rewind]'); if (rw) { rewindTo(rw.closest('.w-msg').dataset.id); return; }
     const rp = e.target.closest('[data-reply]'); if (rp) { const rm = S.msgs.find((q) => q.id === rp.closest('.w-msg').dataset.id); if (rm) startReply(rm, rm.parts.filter((p) => p.k === 'text').map((p) => p.text).join('\n\n')); return; }
     const av = e.target.closest('.w-av'); if (av) { const am = S.msgs.find((q) => q.id === av.closest('.w-msg').dataset.id); const ab = am && botOfMsg(am.id); if (ab) CARD.open(ab); return; }
     const jp = e.target.closest('[data-jump]'); if (jp) { jumpTo(jp.dataset.jump, jp.closest('.w-msg')); return; }
@@ -612,7 +613,7 @@ function msgHtml(m, prev) {
   const tkBtns = tk.map((t, i) => `<button class="btn small w-pvbtn" data-mktask="${i}" title="Crée ce brouillon dans la barre des tâches : tu le relis, tu choisis le modèle, puis tu lances">📝 Créer le brouillon : ${esc(t.title.length > 40 ? t.title.slice(0, 39) + '…' : t.title)}</button>`).join('');
   const rnBtns = tkBtns + rn.map((t, i) => `<button class="btn small w-pvbtn" data-run="${i}" title="${S.running.has(runKey(t.file)) ? 'Fermer le programme' : 'Exécuter ce script (fenêtre séparée)'}">${S.running.has(runKey(t.file)) ? '■ Arrêter' : '▶ Lancer'}${rn.length > 1 || pv.length ? ' ' + esc(base(t.file)) : ''}</button>`).join('');
   const pvBtns = pv.map((t, i) => `<button class="btn small w-pvbtn" data-prev="${i}" title="Ouvrir ${esc(t.title)} dans un onglet à côté de la conversation">▶ ${pv.length > 1 ? 'Preview : ' + esc(t.title) : 'Open preview'}</button>`).join('');
-  return `<div class="w-msg ${m.role}${live ? ' live' : ''}${avc}" data-id="${esc(m.id)}">${live ? '' : '<button class="w-x" data-act="hide" title="Fermer ce message">✕</button>'}${who}${qhtml}${m.nfiles ? `<div class="muted small">🖼 ${m.nfiles} image(s) jointe(s)</div>` : ''}${body || (live ? '<span class="muted">…</span>' : '')}${rhtml}${m.error ? `<div class="w-err">${esc(/interrupted/i.test(m.error) ? 'Interrompu' : m.error)}</div>` : ''}${(hasText || dur || pvBtns || rnBtns) && !live ? `<div class="w-mc">${hasText ? '<button class="btn small" data-reply="1" title="Répondre à ce message (tu peux aussi sélectionner un bout de texte pour ne citer que lui)">↩ Répondre</button><button class="btn small" data-copy="msg">Copier</button>' : ''}${pvBtns}${rnBtns}${hasText && m.role === 'assistant' ? '<button class="btn small" data-tomem="1" title="Faire retenir ce message par la mémoire du projet">🧠 Retenir</button><button class="btn small" data-tonote="1" title="Noter ce message dans la To-do du projet">📝 Noter</button><button class="btn small" data-totask="1" title="Envoyer ce texte comme cahier des charges au gros modèle local (file des tâches)">📋 En file</button>' : ''}${dur}${mdl}</div>` : ''}</div>`;
+  return `<div class="w-msg ${m.role}${live ? ' live' : ''}${avc}" data-id="${esc(m.id)}">${live ? '' : '<button class="w-x" data-act="hide" title="Fermer ce message">✕</button>'}${who}${qhtml}${m.nfiles ? `<div class="muted small">🖼 ${m.nfiles} image(s) jointe(s)</div>` : ''}${body || (live ? '<span class="muted">…</span>' : '')}${rhtml}${m.error ? `<div class="w-err">${esc(/interrupted/i.test(m.error) ? 'Interrompu' : m.error)}</div>` : ''}${(hasText || dur || pvBtns || rnBtns) && !live ? `<div class="w-mc">${hasText ? '<button class="btn small" data-reply="1" title="Répondre à ce message (tu peux aussi sélectionner un bout de texte pour ne citer que lui)">↩ Répondre</button><button class="btn small" data-copy="msg">Copier</button>' : ''}${m.role === 'user' && /^msg_/.test(m.id) ? '<button class="btn small" data-rewind="1" title="Remet les fichiers du salon dans leur état d’avant ce message (y compris ce que le bot a fait dans le terminal) et efface la suite de la discussion. Tu vois la liste avant de confirmer.">↶ Revenir ici</button>' : ''}${pvBtns}${rnBtns}${hasText && m.role === 'assistant' ? '<button class="btn small" data-tomem="1" title="Faire retenir ce message par la mémoire du projet">🧠 Retenir</button><button class="btn small" data-tonote="1" title="Noter ce message dans la To-do du projet">📝 Noter</button><button class="btn small" data-totask="1" title="Envoyer ce texte comme cahier des charges au gros modèle local (file des tâches)">📋 En file</button>' : ''}${dur}${mdl}</div>` : ''}</div>`;
 }
 let raf = 0;
 // Aperçu en direct : OpenCode ne publie le texte d'une étape qu'une fois l'étape finie ; le relais, lui, voit les mots arriver du moteur.
@@ -1186,6 +1187,25 @@ function renderAll() { renderCast(); renderList(); renderHead(); renderChat(true
 async function refreshSessions() {
   try { const r = await call('/oc/session?limit=200&order=desc'); S.sessions = r.data || []; autoRegister(); renderList(); renderHead(); renderTest(); if (S.home) HOME.render(true); } catch { /* serveur pas prêt */ }
   if (!S.purged) { S.purged = true; purgeTrash().catch(() => {}); }
+}
+// « Revenir ici » : annulation d'OpenCode (instantanés du dossier, terminal compris ; il faut un dépôt git). Préparer = fichiers remis
+// dans leur état d'avant ce message ; valider = définitif + la suite de la discussion effacée ; abandonner = le travail du bot revient.
+async function rewindTo(mid) {
+  if (!S.cur || !mid) return;
+  if (S.busy) { say('Attends la fin de la réponse (ou arrête-la) avant de revenir en arrière.', 'error'); return; }
+  const base = `/oc/session/${encodeURIComponent(S.cur)}/revert`;
+  let r; try { r = await call(`${base}/stage`, 'POST', { messageID: mid }); } catch (e) { say('Retour impossible : ' + e.message, 'error'); return; }
+  const d = r?.data || r || {}; const files = (d.files || []).map((f) => f.file || f.path).filter(Boolean);
+  const list = files.length ? files.slice(0, 12).map((f) => '  • ' + f).join('\n') + (files.length > 12 ? `\n  … et ${files.length - 12} autre(s)` : '') : '';
+  const msg = !d.snapshot
+    ? 'Ce dossier n’est pas un dépôt git : PAIZ ne peut pas remettre les fichiers en état, seule la discussion peut revenir en arrière.\n\nEffacer la discussion à partir de ce message ?'
+    : files.length ? `Fichiers remis dans leur état d’avant ce message :\n${list}\n\nLa suite de la discussion sera effacée. Confirmer ?` : 'Aucun fichier n’a changé depuis ce message.\n\nEffacer la discussion à partir d’ici ?';
+  if (confirm(msg)) {
+    try { await call(`${base}/commit`, 'POST', {}); say(files.length ? `Retour fait : ${files.length} fichier(s) remis en état.` : 'Retour fait.'); } catch (e) { say('Retour impossible : ' + e.message, 'error'); }
+    openSession(S.cur);
+  } else {
+    try { await call(base, 'DELETE'); } catch (e) { say('Attention : annulation abandonnée mal terminée (' + e.message + ').', 'error'); }
+  }
 }
 async function openSession(id) {
   S.cur = id; S.folder = ''; S.proj = S.sessions.find((x) => x.id === id)?.location?.directory || S.proj; S.stick = true; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = '';

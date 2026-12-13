@@ -131,13 +131,13 @@ export function proxyOc(req, res, pathname, search) {
 }
 
 // Crée une session pour un dossier : modèle PAIZ, toutes les permissions accordées sauf les garde-fous (guard.js) : le travail ne s'arrête pas sur une question.
-export async function createSession(db, dir, title) {
+export async function createSession(db, dir, title, extraFiles = []) {
   const folder = path.resolve(String(dir || '').trim());
   if (!dir || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) throw new Error(`Dossier introuvable : ${dir}`);
   assertProjectAllowed(db, folder);
   const r = await ocCall('POST', '/api/session', {
     location: { directory: folder }, title: title || null, model: { id: 'local', providerID: 'paiz' },
-    permissions: guardRules(db),
+    permissions: guardRules(db, extraFiles),
   });
   return r.data;
 }

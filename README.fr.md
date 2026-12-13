@@ -20,6 +20,12 @@ qu'on discute et qu'on planifie avec un modèle léger.
   (Windows 11, RTX 3060 12 Go, 32 Go de RAM, SSD NVMe).
 - **Modes mémoire** (Discret, Léger, Sobre, Vif, Rapide) : même texte, plus ou moins de RAM et de VRAM. **Versions légères**
   (requantification Q3/Q2) pour regagner de la vitesse, avec perte, toujours signalées.
+- **Salons et bots** : l'accueil montre tes bots (SALT : un caractère, une mission, un visage, une voix) et tes salons ; plusieurs
+  bots parlent dans le même fil, chacun avec son caractère et son journal (`@Nom` pour en viser un). Un nouveau bot se crée
+  seulement par « Nouveau SALT » sur l'accueil.
+- **Sécurité dans un dossier** : un bot lit partout sauf les endroits protégés et n'écrit que dans le dossier du salon ;
+  autorisations du terminal (Auto / Demander / Libre) avec carte « Autoriser une fois / Toujours ici / Refuser » ;
+  « Revenir ici » remet les fichiers comme avant un message. Ce sont des règles, pas un bac à sable du système.
 - **Tâches** : file d'attente, brouillons proposés par l'assistant, dossier de travail et fichiers à reprendre, vitesse du
   modèle de tâche réglable.
 - **Modèles gratuits d'OpenCode** en renfort des modèles locaux, et **mode sans fenêtre** (API compatible OpenAI) pour

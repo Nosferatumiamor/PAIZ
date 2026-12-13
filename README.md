@@ -82,6 +82,27 @@ Full measurement log: [`engine/Docs/USAGES.md`](engine/Docs/USAGES.md) and [`eng
   from the SSD during a whole generation at 4 GB), so the slowdown is page-fault overhead, not SSD streaming, and the system RAM
   is not really freed unless other programs need it (the cache is then given back). It does not emulate a machine that truly has 4 GB.
 
+### Rooms and bots
+- The home screen shows your **bots** (SALT: a character, a mission, a face and a voice) and your **rooms**. Drag a bot onto a
+  room to invite it, onto *New room* to start one; a new bot is created only from *New SALT* on the home screen.
+- A room belongs to its bots, not to one thread: several bots can talk in the same thread, each with its own character and
+  journal. Mention one with `@Name` (or right-click its face → *Call*), right-click → *Remove* makes it leave the room (its
+  past messages stay, like in a group chat).
+- Long jobs can be **handed to a bot** as a task, written as a list of steps: each step gets the previous step's result, you
+  are notified when it is done.
+
+### Safety when a bot works in a folder
+- A bot **reads** anywhere except protected places (Windows, program folders, AppData, `.ssh`, PAIZ data, your model folders,
+  plus any folder you add), and **writes only inside the room's folder**.
+- **Terminal permissions**, in ⚙: *Auto* (default) lets ordinary commands run but asks you before anything that sends data
+  out of the machine or erases in bulk (`git push`, `gh`, `curl`, `rm -r`, `git reset --hard`…); *Ask* asks for every
+  command; *Free* asks nothing. A card in the chat (or the task bar, with a Windows notification) offers *Allow once*,
+  *Always in this room* or *Deny*. A few commands are always refused (formatting a disk, shutting down, deleting system keys).
+- **Go back here**: rooms are git repositories, so every message has a button that puts the files back as they were before
+  it (terminal changes included) and erases the rest of the thread. Your own git history is never touched.
+- These are permission rules, not an operating-system sandbox: a script run in the terminal can still reach other folders.
+  Keep *Ask* for a precious folder.
+
 ### Long tasks for the heavy model, chat with the light one
 - A **task queue** next to the chat: hand a long job to a heavy "workhorse" model (e.g. Qwen3-Coder-Next 48 GB) that runs on
   a second engine, while you keep talking to a light model.

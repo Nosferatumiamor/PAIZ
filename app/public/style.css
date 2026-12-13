@@ -1456,3 +1456,4 @@ body.v2 .work-chat-wrap .w-face { top: 48px; }
 .z-pren:hover{border-bottom-color:currentColor}
 .w-projn{cursor:text}
 .z-phead .h-search{margin-left:16px}
+.w-cast.solo, body.v2 .w-cast.solo { top: 132px; }

@@ -2,6 +2,7 @@
 // Tout passe par PAIZ : /oc/* = API d'OpenCode (authentification injectée côté serveur), /api/work/* = contrôle du relais et du moteur.
 import { modeControlsHtml, wireModeControls, locate } from '/modes.js';
 import { initTasksBar } from '/tasksbar.js';
+import { askHtml, answerAsk } from '/asks.js';
 import { initMemory } from '/memory.js';
 import { initHome, switchHtml } from '/home.js';
 import { initSaltCard } from '/saltcard.js';
@@ -171,6 +172,7 @@ function frame() {
     <section class="work-main">
       <div class="work-head" id="w-head"></div>
       <div class="work-chat-wrap" id="w-wrap"><button class="w-face" id="w-face" title="Caractère du modèle : changer de caractère ou de visage"><img id="w-face-img" alt=""></button><div class="w-rail"><button class="w-railb" id="w-gear" title="Réglages généraux : réponses, moteur, outils, sons">⚙</button><button class="w-railb" id="w-workbtn" title="Work : tâches, to-do, mémoire, outils, jetons">🧰</button></div><div class="w-workpan" id="w-workpan" hidden><div class="w-wph"><b>🧰 Work</b><span class="grow"></span><button class="btn small ghost" id="w-workx" title="Fermer">✕</button></div><div class="w-wpbtns"><button class="btn small w-todo" id="w-todo" title="Bloc-notes du projet : les idées à ne pas oublier">📝 To-do</button><button class="btn small w-todo w-memb" id="w-mem" title="Mémoire : ce que les assistants retiennent du projet et de toi">🧠 Mémoire</button><button class="btn small" id="w-usagebtn" title="Consommation de jetons : local et distant">📊 Jetons</button><button class="btn small w-todo w-tbb" id="w-tbbtn" title="Outils de l'agent : profils d'usage (discussion, code, recherche…) et allègement du prompt">⚖ Outils</button></div><div id="w-tasks" class="w-tasks"></div></div><div class="w-cast" id="w-cast"></div><div class="work-chat" id="w-chat"></div><div class="w-prev hidden" id="w-prev"></div><div class="w-start hidden" id="w-start"></div><div class="w-test hidden" id="w-test"></div><div class="w-hint hidden" id="w-hint">Sélectionne un projet et une session.</div><button class="btn primary w-down hidden" id="w-down">↓ nouveau texte</button></div>
+      <div class="w-asks" id="w-asks"></div>
       <div class="w-planbar hidden" id="w-planbar"></div>
       <div class="work-bar" id="w-bar"></div>
       <div class="work-controls" id="w-controls"></div>
@@ -644,6 +646,13 @@ async function pollLive() {
   renderLive();
 }
 setInterval(pollLive, 500);
+setInterval(() => { if (S.busy || $('#w-asks')?.dataset.ids) pollAsks(); }, 1500);
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('#w-asks [data-askr]'); if (!b) return;
+  const card = b.closest('.w-ask'); const a = (S.asks || []).find((x) => x.id === card?.dataset.askid); if (!a) return;
+  try { const d = await answerAsk(b, a, call); say(d === 'reject' ? 'Commande refusée : le bot en est informé.' : d === 'always' ? 'Autorisé, et retenu pour ce salon.' : 'Autorisé pour cette fois.'); } catch (er) { say(er.message, 'error'); }
+  $('#w-asks').dataset.ids = ''; pollAsks();
+});
 async function pollTimings() {
   if (!root.closest('.view.active') || !S.ready) return;
   try { const t = await call('/api/work/timings'); if (t.length !== S.timings.length || t.at(-1)?.end !== S.timings.at(-1)?.end) { S.timings = t; renderChat(true); } } catch { /* serveur pas prêt */ }
@@ -947,6 +956,23 @@ async function openModelMenu(e) {
 const GEARS = [[0, 'Auto'], [1, '1 😇 Ange'], [2, '2 🙂'], [3, '3 😐'], [4, '4 😠'], [5, '5 😡'], [6, '6 🤬 Ultra']];
 const TPROFS = [['auto', '✨ Automatique'], ['chat', '💬 Discussion'], ['code', '⌨️ Code'], ['search', '🔎 Recherche'], ['full', '🧰 Complet']];
 // ⚙ réglages généraux (colonne de droite) : ce qui vaut pour tous les bots
+const PERMS = [
+  ['auto', 'Auto', 'Le bot lance ses commandes seul, sauf celles qui envoient hors de la machine (git push, gh, curl…) ou effacent en masse (rm -r, git reset --hard…) : celles-là attendent ton accord.'],
+  ['ask', 'Demander', 'Chaque commande du terminal attend ton accord. Plus sûr, plus lent : à garder pour un dossier précieux.'],
+  ['free', 'Libre', 'Rien n’est demandé (les refus absolus restent : système, secrets, formatage…). À réserver aux dossiers jetables.'],
+];
+// commandes en attente de ton accord dans la discussion ouverte (OpenCode les retient jusqu'à la réponse)
+async function pollAsks() {
+  const box = $('#w-asks'); if (!box) return;
+  if (!S.cur) { box.innerHTML = ''; return; }
+  let list = []; try { const r = await call(`/oc/session/${encodeURIComponent(S.cur)}/permission`); list = r.data || r || []; } catch { return; }
+  if (!Array.isArray(list)) list = [];
+  const ids = list.map((a) => a.id).join(','); if (box.dataset.ids === ids) return; box.dataset.ids = ids;
+  const dir = sessionDir() || S.folder || ''; const who = S.per?.profiles?.find((p) => p.id === S.per?.active)?.name || 'Le bot';
+  S.asks = list.map((a) => ({ sid: a.sessionID || S.cur, id: a.id, resources: a.resources || [], save: a.save || [], dir }));
+  box.innerHTML = S.asks.map((a) => askHtml(a, who, esc)).join('');
+  if (S.asks.length) { try { blip('?', S.per?.active, true); } catch { /* sans son */ } }
+}
 function openGear(btn) {
   const old = document.getElementById('w-gearpop'); if (old) { old.remove(); return; }
   const st = S.st; const T = S.test; const isAuto = locate(st?.engine?.grid, st?.engine?.profile).where === 'auto';
@@ -963,6 +989,8 @@ function openGear(btn) {
     ${row('Outils de l’agent', `<select id="wg-tprof">${TPROFS.map(([v, l]) => `<option value="${v}" ${(st?.tools?.profile || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`, 'Ce que l’agent a le droit de faire (lire des fichiers, chercher, coder…). Moins d’outils = prompt plus court = réponse qui démarre plus vite. Automatique éteint tout seul les outils qui ne servent jamais.')}
     ${pdir ? row('Pré-chauffe', switchHtml('wg-pre', pon, pon ? 'Couper' : 'Activer'), 'Garde le service et le modèle prêts d’avance pour ce salon, même au démarrage de PAIZ (un seul salon à la fois).') : ''}
     ${row('Œil (images)', `<select id="wg-eye"><option value="live" ${em === 'live' ? 'selected' : ''}>Toujours prêt</option><option value="demand" ${em === 'demand' ? 'selected' : ''}>À la demande</option><option value="off" ${em === 'off' ? 'selected' : ''}>Éteint</option></select>`, 'Le petit modèle qui regarde les images que tu envoies. À la demande : chargé pour une image, déchargé après 10 min.')}
+    <div class="w-gsec">Autorisations du terminal</div>
+    ${row('Mode', `<select id="wg-perm">${PERMS.map(([v, l]) => `<option value="${v}" ${(st?.permMode || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`, PERMS.find(([v]) => v === (st?.permMode || 'auto'))?.[2] || '')}
     <div class="w-gsec">Confort</div>
     ${row('Sons de dialogue', `${switchHtml('wg-snd', snd.on, snd.on ? 'Couper' : 'Activer')} <input type="range" id="wg-vol" min="0" max="100" value="${Math.round(snd.vol * 100)}" style="width:90px">`, 'Petits bips façon vieux jeux vidéo pendant que le texte s’affiche.')}`;
   document.body.appendChild(pop);
@@ -974,6 +1002,7 @@ function openGear(btn) {
   $('#wg-gear').onchange = async (e) => { try { await call('/api/work/engine/gear', 'POST', { gear: Number(e.target.value) }); say(`Vitesse : ${GEARS.find(([v]) => v === Number(e.target.value))?.[1]} (le moteur se relance)`); } catch (er) { say(er.message, 'error'); } poll(); };
   $('#wg-tprof').onchange = async (e) => { try { await chooseToolProfile(e.target.value); say(`Outils : profil « ${TPROFS.find(([v]) => v === e.target.value)?.[1]} » (pris en compte à la prochaine requête).`); } catch (er) { say(er.message, 'error'); } poll(); };
   if ($('#wg-pre')) $('#wg-pre').onclick = () => { HOME.setPreheat(pon ? '' : pdir); pop.remove(); };
+  $('#wg-perm').onchange = async (e) => { try { const r = await call('/api/work/permmode', 'POST', { mode: e.target.value }); if (S.st) S.st.permMode = r.mode; say(`Autorisations : ${PERMS.find(([v]) => v === r.mode)?.[1]} (pris en compte au prochain message).`); pop.remove(); openGear(btn); } catch (er) { say(er.message, 'error'); } };
   $('#wg-eye').onchange = async (e) => { try { S.eye = await call('/api/eye', 'POST', { mode: e.target.value }); } catch (er) { say(er.message, 'error'); } };
   $('#wg-snd').onclick = () => { const on = !blipSettings().on; setBlipSettings({ on }); if (on) blip('Son activé.', S.per?.active, true); else stopBlips(); pop.remove(); openGear(btn); };
   $('#wg-vol').onchange = (e) => { setBlipSettings({ vol: Number(e.target.value) / 100, on: true }); blip('Volume.', S.per?.active, true); };

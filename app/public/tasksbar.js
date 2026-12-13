@@ -1,6 +1,7 @@
 // Barre des tâches de l'écran Travail : file du gros modèle local (brouillons, ordre par glisser-déposer, cases à cocher, ▶ ⏸ ■),
 // « Faire un plan » (un modèle rédige le plan après la discussion, il arrive en brouillon), bloc-notes du projet (« To-do »).
 // ctx : { root, call, say, esc, nf, copyText, getMsgs(), getDir() }
+import { askHtml, answerAsk } from '/asks.js';
 export function initTasksBar(ctx) {
   const { root, call, say, esc, nf, copyText } = ctx;
   const $ = (s, r = document) => r.querySelector(s);
@@ -50,6 +51,7 @@ export function initTasksBar(ctx) {
     el.innerHTML = `<div class="w-tasks-h"><b>📋 Tâches${act ? ` (${act})` : ''}${drafts ? ` · ${drafts} brouillon${drafts > 1 ? 's' : ''}` : ''}</b><span style="flex:1;min-width:0"></span>`
       + `${T.list.some((t) => !live(t) && t.status !== 'draft') ? '<button class="btn small ghost" id="w-tclear" title="Retirer les tâches terminées">Vider</button>' : ''}`
       + `<button class="btn small" id="w-tnew" title="Confier une tâche à un bot">＋</button></div>`
+      + T.list.filter((t) => t.ask).map((t) => askHtml(t.ask, botName(t.bot) || 'Le bot', esc)).join('')
       + (rows || '<div class="w-tk-empty"><div class="muted small">Un long travail à confier ? Un bot s’en occupe en fond, étape par étape, et te prévient quand c’est prêt.</div><button class="btn small primary" id="w-tnew2">📋 Confier une tâche</button></div>')
       + `<div class="w-tasks-f"><button class="btn small ${T.queueOn ? '' : 'primary'}" id="w-qplay" title="${nsel ? 'Lancer les tâches cochées' : 'Lancer / reprendre la file'}">▶${nsel ? ` ${nsel}` : ''}</button>`
       + `<button class="btn small" id="w-qpause" title="Pause exacte de la tâche en cours">⏸</button><button class="btn small danger" id="w-qstop" title="Arrêter la tâche en cours (annulée)">■</button>`
@@ -290,6 +292,7 @@ export function initTasksBar(ctx) {
 
   // ------------------------------------------------------------ clics et glisser-déposer
   root.addEventListener('click', async (e) => {
+    const ar = e.target.closest('.w-ask [data-askr]'); if (ar) { e.stopPropagation(); const id = ar.closest('.w-ask').dataset.askid; const t = T.list.find((x) => x.ask?.id === id); if (t) { try { const d = await answerAsk(ar, t.ask, call); say(d === 'reject' ? 'Commande refusée : le bot en est informé.' : 'Autorisé.'); } catch (er) { say(er.message, 'error'); } } return; }
     const cb = e.target.closest('[data-sel]'); if (cb) { e.stopPropagation(); if (cb.checked) T.sel.add(cb.dataset.sel); else T.sel.delete(cb.dataset.sel); renderTasks(); return; }
     const dg = e.target.closest('[data-delgroup]'); if (dg) { e.stopPropagation(); const ids = T.list.filter((x) => x.group === dg.dataset.delgroup).map((x) => x.id); if (ids.length > 1 && !confirm(`Retirer ce travail et ses ${ids.length} étapes ?`)) return; for (const id of ids) await call(`/api/tasks/${id}`, 'DELETE').catch(() => {}); pollTasks(); return; }
     const del = e.target.closest('[data-del]'); if (del) { e.stopPropagation(); await call(`/api/tasks/${del.dataset.del}`, 'DELETE').catch((er) => say(er.message, 'error')); T.sel.delete(del.dataset.del); pollTasks(); return; }

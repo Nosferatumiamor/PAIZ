@@ -16,7 +16,7 @@ for (const d of fs.readdirSync(os.homedir())) {
 const TMP = fs.mkdtempSync(path.join(os.homedir(), 'paiz-guard-')); // hors AppData (protégé) et hors dépôt git (sinon le dossier protégé serait « dans le projet »)
 process.env.PAIZ_HOME = path.join(TMP, 'home');
 const { openDb, setSetting } = await import('../src/db.js');
-const { guardRules, assertProjectAllowed } = await import('../src/guard.js');
+const { guardRules, assertProjectAllowed, setPermMode, addAlways } = await import('../src/guard.js');
 const { opencodeExe } = await import('../src/engine.js');
 const db = openDb();
 
@@ -124,6 +124,35 @@ try {
   await attempt('shell', { command: `echo hi > "${okShell}"`, description: 'x' });
   assert.ok(fs.existsSync(okShell), 'commande ordinaire dans le projet : doit passer');
   console.log('  ✔ commandes : del/rm sur dossier protégé et shutdown refusés, commande ordinaire libre');
+
+  // autorisations du terminal : en mode auto, « git push » attend une réponse ; refusé = rien ne s'exécute ; « toujours » = passe sans demander
+  const pendingOf = async (sid) => { for (let i = 0; i < 30; i++) { await sleep(400); const l = JSON.parse((await call('GET', `/api/session/${sid}/permission`)).t); const a = l.data || l; if (Array.isArray(a) && a.length) return a[0]; } return null; };
+  const askRun = async (cmd) => { step = { tool: 'shell', args: { command: cmd } }; const s2 = await call('POST', '/api/session', { location: { directory: work }, title: 't', model: { id: 'local', providerID: 'paiz' }, permissions: guardRules(db, [], work) }); const id2 = JSON.parse(s2.t).data.id; await call('POST', `/api/session/${id2}/prompt`, { text: 'go' }); return id2; };
+  const waitIdle = async (sid) => { for (let i = 0; i < 40; i++) { await sleep(400); const a = await call('GET', '/api/session/active'); if (!JSON.parse(a.t).data?.[sid]) return; } };
+  const pushed = path.join(work, 'pushed.txt');
+  setPermMode(db, 'auto');
+  let sid = await askRun('echo x > pushed.txt && git push origin main'); let pend = await pendingOf(sid);
+  assert.ok(pend && pend.resources.some((r) => /git push/.test(r)), 'mode auto : git push doit attendre ton accord');
+  await call('POST', `/api/session/${sid}/permission/${pend.id}/reply`, { decision: 'reject' }); await waitIdle(sid);
+  assert.ok(!fs.existsSync(pushed), 'refusé : la commande ne doit pas tourner');
+  sid = await askRun('echo libre > libre.txt'); await waitIdle(sid);
+  assert.ok(fs.existsSync(path.join(work, 'libre.txt')), 'mode auto : commande ordinaire libre');
+  setPermMode(db, 'ask');
+  sid = await askRun('echo demande > dem.txt'); pend = await pendingOf(sid);
+  assert.ok(pend, 'mode demander : toute commande attend'); await call('POST', `/api/session/${sid}/permission/${pend.id}/reply`, { decision: 'once' }); await waitIdle(sid);
+  assert.ok(fs.existsSync(path.join(work, 'dem.txt')), 'accepté une fois : la commande tourne');
+  addAlways(db, work, ['echo *']);
+  sid = await askRun('echo toujours > tj.txt'); await waitIdle(sid);
+  assert.ok(fs.existsSync(path.join(work, 'tj.txt')), '« toujours dans ce salon » : passe sans demander');
+  sid = await askRun('shutdown /s /t 600'); assert.equal(await pendingOf(sid), null, 'refus absolu : jamais proposé, même en mode demander'); await waitIdle(sid);
+  // session ouverte en mode libre puis passée en « demander » : les règles remises à jour (PATCH, comme refreshRules) s'appliquent
+  setPermMode(db, 'free'); step = { tool: 'shell', args: { command: 'printf patch > patch.txt' } };
+  { const s3 = await call('POST', '/api/session', { location: { directory: work }, title: 't', model: { id: 'local', providerID: 'paiz' }, permissions: guardRules(db, [], work) }); const id3 = JSON.parse(s3.t).data.id;
+    setPermMode(db, 'ask'); assert.equal((await call('PATCH', `/api/session/${id3}`, { permissions: guardRules(db, [], work) })).s, 204);
+    await call('POST', `/api/session/${id3}/prompt`, { text: 'go' }); const p3 = await pendingOf(id3); assert.ok(p3, 'règles mises à jour en cours de discussion : la commande attend');
+    await call('POST', `/api/session/${id3}/permission/${p3.id}/reply`, { decision: 'reject' }); await waitIdle(id3); }
+  setPermMode(db, 'auto');
+  console.log('  ✔ autorisations : git push attend en mode auto, refus respecté, mode demander, « toujours dans ce salon », refus absolus intacts');
 
   // un skill activé vit dans le dossier de données (protégé) : sa lecture doit rester permise, le reste du dossier non
   const { SKILLS_ON } = await import('../src/skills.js');

@@ -52,7 +52,7 @@ function save(force = false) {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(FILE() + '.tmp', JSON.stringify(tasks)); fs.renameSync(FILE() + '.tmp', FILE()); } catch { /* disque plein : la file reste en mémoire */ }
 }
 const pub = (t, withText) => ({ id: t.id, title: t.title, status: t.status, note: t.note || '', maxTokens: t.maxTokens, outTok: t.outTok || 0, createdAt: t.createdAt, startedAt: t.startedAt || 0, endedAt: t.endedAt || 0,
-  tps: t.tps || 0, error: t.error || '', truncated: !!t.truncated, chars: (t.text || '').length, source: t.source || '', model: t.model || 'chat', modelName: t.modelName || '', kind: t.kind || 'exec', draftId: t.draftId || '', fromPlan: t.fromPlan || '', manual: !!t.manual, project: t.project || '', workDir: t.workDir || '', speed: t.speed || 'auto', files: t.files || [], bot: t.bot || '', group: t.group || '', stepNo: t.stepNo || 0, stepOf: t.stepOf || 0, goal: t.goal || '', stepText: t.stepText || '', ...(withText ? { spec: t.spec, text: t.text || '' } : { tail: (t.text || '').slice(-160) }) });
+  tps: t.tps || 0, ask: t.ask || null, error: t.error || '', truncated: !!t.truncated, chars: (t.text || '').length, source: t.source || '', model: t.model || 'chat', modelName: t.modelName || '', kind: t.kind || 'exec', draftId: t.draftId || '', fromPlan: t.fromPlan || '', manual: !!t.manual, project: t.project || '', workDir: t.workDir || '', speed: t.speed || 'auto', files: t.files || [], bot: t.bot || '', group: t.group || '', stepNo: t.stepNo || 0, stepOf: t.stepOf || 0, goal: t.goal || '', stepText: t.stepText || '', ...(withText ? { spec: t.spec, text: t.text || '' } : { tail: (t.text || '').slice(-160) }) });
 
 const memNote = (m) => `mémoire basse (RAM ${m.ramMb} Mo${m.vramMb != null ? `, VRAM libre ${m.vramMb} Mo` : ''})`;
 export function listTasks() { return load().map((t) => pub(t)); }
@@ -61,6 +61,7 @@ export const queueState = () => ({ queueOn });
 export function getTask(id) { const t = load().find((x) => x.id === id); return t ? pub(t, true) : null; }
 
 const hooks = {};
+let askHook = null; export const setAskHook = (fn) => { askHook = fn; }; // commande d'une tâche en attente de ton accord
 let onEnd = null; export const setEndHook = (fn) => { onEnd = fn; }; // fin d'une tâche de travail (réussie ou non) : notification
 export const setKindHook = (kind, fn) => { hooks[kind] = fn; }; // action à la fin d'une tâche d'un type donné (ex. la mémoire range le résultat)
 // Étapes : une liste (une ligne par étape) devient une suite de tâches liées, faites dans l'ordre ;
@@ -168,6 +169,13 @@ async function agentRun(db, t, ac, rid) {
     if (ac.signal.aborted || t.rid !== rid) return;
     if (Date.now() - t0 > 6 * 3600e3) throw new Error('Délai dépassé (6 h).');
     await new Promise((r) => setTimeout(r, 2000));
+    // commande en attente de ton accord (mode d'autorisation) : montrée dans la barre des tâches, avec une notification Windows
+    try {
+      const pl = await W.ocCall('GET', `/api/session/${encodeURIComponent(s.id)}/permission`); const pend = (pl?.data || pl || [])[0] || null;
+      const was = t.ask?.id; t.ask = pend ? { sid: s.id, id: pend.id, action: pend.action, resources: pend.resources || [], save: pend.save || [], dir } : null;
+      if (pend && pend.id !== was) { t.note = 'Attend ton accord pour une commande'; save(true); try { askHook?.(t); } catch { /* sans notification */ } }
+      if (pend) continue;
+    } catch { /* liste indisponible : on suit le travail quand même */ }
     const r = await W.ocCall('GET', `/api/session/${encodeURIComponent(s.id)}/message?limit=200&order=asc`);
     const asst = (r?.data || []).filter((m) => m.type === 'assistant'); const last = asst[asst.length - 1]; if (!last) continue;
     const text = asst.map((m) => (m.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n\n')).filter(Boolean).join('\n\n');

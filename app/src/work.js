@@ -137,9 +137,15 @@ export async function createSession(db, dir, title, extraFiles = []) {
   assertProjectAllowed(db, folder);
   const r = await ocCall('POST', '/api/session', {
     location: { directory: folder }, title: title || null, model: { id: 'local', providerID: 'paiz' },
-    permissions: guardRules(db, extraFiles),
+    permissions: guardRules(db, extraFiles, folder),
   });
   return r.data;
+}
+// Règles d'une session déjà ouverte remises à jour (mode d'autorisation changé, « toujours » ajouté, dossiers protégés modifiés)
+export async function refreshRules(db, sessionID) {
+  const r = await ocCall('GET', `/api/session/${encodeURIComponent(sessionID)}`);
+  const dir = r?.data?.location?.directory || r?.location?.directory || '';
+  await ocCall('PATCH', `/api/session/${encodeURIComponent(sessionID)}`, { permissions: guardRules(db, [], dir) });
 }
 export async function sendPrompt(sessionID, text, files) {
   const att = (Array.isArray(files) ? files : []).filter((f) => typeof f?.uri === 'string' && /^data:image\//.test(f.uri)).map((f) => ({ uri: f.uri, name: String(f.name || 'image') }));

@@ -40,6 +40,8 @@ import { budgetPanel, setBudget, getBudget } from './toolbudget.js';
 import { proxyV1, relayPause, relayAbortAll, relayStatus, relayRefresh, relayLive, relayTimings } from './proxy.js';
 import { listLiberables, startLiberateJob } from './liberer.js';
 import { ecurieStatus, setCleanRoot, planReorg, applyReorg, undoLast, writeTrace } from './ecurie.js';
+import { refreshRules } from './work.js';
+import { permMode, setPermMode, addAlways } from './guard.js';
 import { ensureOpencode, ocStatus, proxyOc, createSession, sendPrompt, interrupt, restartOpencode, listFreeModels, setSessionModel, usageSummary, noteLocalModel } from './work.js';
 import { seedWebSearch, listMcp, saveMcp, setMcpEnabled, removeMcp, probeServer, searchRegistry, prereqs, CURATED, MCP_CATEGORIES } from './mcp.js';
 import { listConfs, saveConf, deleteConf, updateConf, loadConf } from './confs.js';
@@ -60,7 +62,7 @@ import { diskHealth, scanCaches, flushCache, startBackup, backup, scanLeftovers,
 import { startPartialSweeper, sweepPartials, partialsConfig, setPartialsConfig, findStalePartials, auditTransfers, auditDamaged } from './partials.js';
 import { sweepOrphans, findStrays, stopStray } from './orphans.js';
 import { pickFolder, pickFiles } from './pickfolder.js';
-import { listTasks, getTask, addTask, cancelTask, retryTask, removeTask, clearFinished, startTasks, editTask, launchTasks, reorderTasks, queueControl, queueState, setEndHook } from './tasks.js';
+import { listTasks, getTask, addTask, cancelTask, retryTask, removeTask, clearFinished, startTasks, editTask, launchTasks, reorderTasks, queueControl, queueState, setEndHook, setAskHook } from './tasks.js';
 import { createPlan, createNotes } from './plans.js';
 import { noteActivity, memConfig, setMemConfig, listNotes, addNote, updateNote, removeNote, listSummaries, removeSummary, search as memSearch, startMemory } from './memory.js';
 import { listIdeas, addIdea, updateIdea, removeIdea } from './ideas.js';
@@ -429,7 +431,7 @@ export function createServer(db) {
         await relayRefresh();
         const la = getSetting(db, 'work.lastAsset', null); const laAsset = la ? getAsset(db, Number(la)) : null;
         if (eng.running && laAsset) noteLocalModel(db, laAsset.title || laAsset.file_name);
-        sendJson(res, 200, { tools: { profile: getBudget(db).profile, mode: getBudget(db).mode }, oc: ocStatus(), engine: { loading: eng.loading, loadElapsed: eng.loadElapsed, loadEstimate: eng.loadEstimate, lastAssetName: laAsset ? (laAsset.title || laAsset.file_name) : null, responding: eng.responding, lossy: eng.lossy, running: eng.running, current: eng.current, lastAsset: getSetting(db, 'work.lastAsset', null), profiles: eng.profiles, profileInfo: eng.profileInfo, grid: eng.grid, profile: eng.current?.profile || (getSetting(db, 'engine.profile', 'normal') === 'extralight' ? 'normal' : getSetting(db, 'engine.profile', 'normal')), gear: Number(getSetting(db, 'work.gear', 0)) || 0, autoload: ['1', 'true'].includes(String(getSetting(db, 'engine.autoload', 0))) }, relay: relayStatus() });
+        sendJson(res, 200, { permMode: permMode(db), tools: { profile: getBudget(db).profile, mode: getBudget(db).mode }, oc: ocStatus(), engine: { loading: eng.loading, loadElapsed: eng.loadElapsed, loadEstimate: eng.loadEstimate, lastAssetName: laAsset ? (laAsset.title || laAsset.file_name) : null, responding: eng.responding, lossy: eng.lossy, running: eng.running, current: eng.current, lastAsset: getSetting(db, 'work.lastAsset', null), profiles: eng.profiles, profileInfo: eng.profileInfo, grid: eng.grid, profile: eng.current?.profile || (getSetting(db, 'engine.profile', 'normal') === 'extralight' ? 'normal' : getSetting(db, 'engine.profile', 'normal')), gear: Number(getSetting(db, 'work.gear', 0)) || 0, autoload: ['1', 'true'].includes(String(getSetting(db, 'engine.autoload', 0))) }, relay: relayStatus() });
         return;
       }
       if (req.method === 'POST' && pathname === '/api/work/pause') {
@@ -448,7 +450,20 @@ export function createServer(db) {
       if (req.method === 'POST' && pathname === '/api/work/prompt') {
         const b = await readBody(req, 40 * 1024 * 1024);
         if (!String(b.text || '').trim()) throw new Error('Message vide.');
+        try { await refreshRules(db, b.sessionID); } catch { /* session ancienne : ses règles restent celles de sa création */ }
         sendJson(res, 200, await sendPrompt(b.sessionID, b.text, b.files));
+        return;
+      }
+      // autorisations du terminal : mode (auto / ask / free) et « toujours dans ce salon »
+      if (req.method === 'POST' && pathname === '/api/work/permmode') {
+        const b = await readBody(req);
+        sendJson(res, 200, { mode: setPermMode(db, String(b.mode || '')) });
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/api/work/always') {
+        const b = await readBody(req);
+        if (!b.dir || !Array.isArray(b.patterns)) throw new Error('Dossier et motifs requis.');
+        sendJson(res, 200, { always: addAlways(db, b.dir, b.patterns) });
         return;
       }
       if (req.method === 'POST' && pathname === '/api/work/stop') {
@@ -1036,6 +1051,10 @@ export async function startServer({ port = DEFAULT_PORT, open = false, host = '1
     const who = t.bot ? (listSalts(d).bots.find((b) => b.id === t.bot)?.name || t.bot) : 'PAIZ';
     const title = t.group ? t.title.replace(/ · \d+\/\d+$/, '') : t.title;
     notifyUser(t.status === 'done' ? `${who} a fini` : `${who} n'a pas pu finir`, t.status === 'done' ? `« ${title} » est prête.` : `« ${title} » : ${t.error || 'échec'}`);
+  });
+  setAskHook((t) => { // une tâche attend ton accord pour une commande : bulle Windows
+    const who = t.bot ? (listSalts(db).bots.find((b) => b.id === t.bot)?.name || t.bot) : 'PAIZ';
+    notifyUser(`${who} attend ton accord`, `« ${t.title} » veut lancer : ${(t.ask?.resources || []).join(' ; ').slice(0, 160)}`);
   });
   startTasks(db);
   startMemory(db);

@@ -7,7 +7,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { DATA_DIR } from './config.js';
-import { getSetting, listRoots } from './db.js';
+import { getSetting, setSetting, listRoots } from './db.js';
 import { SKILLS_ON } from './skills.js';
 
 const norm = (p) => path.resolve(String(p)).replace(/[\\/]+$/, '');
@@ -47,8 +47,28 @@ const VERBS = ['del', 'erase', 'rd', 'rmdir', 'rm', 'Remove-Item', 'ri', 'mv', '
 // Commandes qui n'ont jamais leur place dans un travail de programmation.
 const NEVER = ['format *', 'format.com*', 'diskpart*', 'bcdedit*', 'shutdown*', 'reg delete*', 'reg add*', 'mkfs*', 'dd if=*', 'cipher /w*', 'vssadmin delete*', 'wmic * delete*', 'Stop-Computer*', 'Restart-Computer*', 'Clear-Disk*', 'Format-Volume*', 'Remove-Partition*', 'Set-ExecutionPolicy*', 'rm -rf /', 'rm -rf /*', 'rm -rf ~*', 'rm -rf $HOME*', 'rm -fr ~*'];
 
+// Autorisations du terminal (comme les modes de Claude Code) : OpenCode met la commande en attente et PAIZ te la montre.
+//  - auto (défaut) : libre, sauf les commandes qui envoient dehors ou effacent en masse (liste ci-dessous) ;
+//  - ask : chaque commande du terminal attend ton accord ;
+//  - free : rien n'est demandé (les refus absolus restent).
+// OpenCode découpe une commande composée (a && b) et juge chaque morceau : « git push … » est reconnu même après un « cd x && ».
+export const PERM_MODES = ['auto', 'ask', 'free'];
+export const SENSITIVE = ['git push*', 'gh *', 'git reset --hard*', 'git clean*', 'git checkout -- *', 'git branch -D*', 'git rebase*', 'git filter-branch*',
+  'rm -r*', 'rm -R*', 'rm -fr*', 'rm -rf*', 'rm -Rf*', 'Remove-Item *-Recurse*', 'Remove-Item *-r *', 'rmdir /s*', 'rd /s*',
+  'npm publish*', 'curl *', 'wget *', 'Invoke-WebRequest*', 'Invoke-RestMethod*', 'iwr *', 'irm *', 'scp *', 'ssh *', 'rsync *', 'ftp *'];
+export const permMode = (db) => { const m = String(getSetting(db, 'work.permMode', 'auto')); return PERM_MODES.includes(m) ? m : 'auto'; };
+export function setPermMode(db, m) { if (!PERM_MODES.includes(m)) throw new Error('Mode inconnu.'); setSetting(db, 'work.permMode', m); return m; }
+// « Toujours dans ce salon » : motifs acceptés une fois pour toutes, par dossier de salon
+const dirKey = (d) => norm(d).toLowerCase();
+export function alwaysFor(db, dir) { try { const o = JSON.parse(getSetting(db, 'work.permAlways', '{}')); return Array.isArray(o[dirKey(dir)]) ? o[dirKey(dir)] : []; } catch { return []; } }
+export function addAlways(db, dir, patterns) {
+  let o = {}; try { o = JSON.parse(getSetting(db, 'work.permAlways', '{}')) || {}; } catch { /* illisible : on repart de zéro */ }
+  const k = dirKey(dir); o[k] = [...new Set([...(o[k] || []), ...patterns.map(String).filter((x) => x.trim() && x.length < 300)])].slice(-200);
+  setSetting(db, 'work.permAlways', JSON.stringify(o)); return o[k];
+}
+
 // extraFiles : fichiers hors du projet qu'une tâche cite explicitement (« fichiers à reprendre ») : eux seuls restent modifiables.
-export function guardRules(db, extraFiles = []) {
+export function guardRules(db, extraFiles = [], dir = '') {
   const rules = [{ action: '*', resource: '*', effect: 'allow' }];
   const deny = (action, resource) => rules.push({ action, resource, effect: 'deny' });
   // ÉCRITURE confinée au dossier du projet ; la LECTURE reste libre partout (sauf dossiers protégés, plus bas).
@@ -60,6 +80,11 @@ export function guardRules(db, extraFiles = []) {
     // fichier cité par une tâche (« fichiers à reprendre ») : modifiable sur place, lui seul
     rules.push(...[n, fwd(n)].map((resource) => ({ action: 'edit', resource, effect: 'allow' })));
   }
+  const mode = permMode(db);
+  if (mode === 'ask') rules.push({ action: 'shell', resource: '*', effect: 'ask' });
+  else if (mode === 'auto') for (const c of SENSITIVE) rules.push({ action: 'shell', resource: c, effect: 'ask' });
+  if (dir && mode !== 'free') for (const c of alwaysFor(db, dir)) rules.push({ action: 'shell', resource: c, effect: 'allow' });
+  // les refus ci-dessous passent APRÈS : ni une demande ni un « toujours » ne peut les lever
   for (const p of protectedPaths(db)) {
     deny('external_directory', p); deny('external_directory', `${fwd(p)}/**`);
     for (const v of VERBS) { deny('shell', `*${v} *${p}*`); deny('shell', `*${v} *${fwd(p)}*`); }

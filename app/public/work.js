@@ -417,7 +417,7 @@ function renderList() {
   for (const x of ss) { const t = th[x.id] || {}; (t.archived ? by._arch : known.has(t.group) ? by[t.group] : by._main).push(x); }
   const row = (x) => `<div class="w-srow"><button class="w-sess ${x.id === S.cur ? 'active' : ''}" data-id="${esc(x.id)}" title="${esc(x.title || '')} · double-clic pour renommer">${esc(x.title || 'Sans titre')}</button><span class="w-sacts">${(th[x.id] || {}).archived ? `<button class="w-sx" data-unarch="${esc(x.id)}" title="Sortir des archives">↩</button>` : `<button class="w-sx" data-arch="${esc(x.id)}" title="Envoyer à l’archive (rien n’est supprimé)">⤓</button>`}${S.testDir && normDir(dir) === normDir(S.testDir) ? `<button class="w-sx" data-tosalon="${esc(x.id)}" title="En faire un vrai salon, avec le ou les bots de cette discussion">➜</button>` : ''}<button class="w-sx" data-erase="${esc(x.id)}" title="Supprimer ce fil">✕</button><button class="w-sx w-smenu" data-smenu="${esc(x.id)}" title="Ranger dans un groupe">⋯</button></span></div>`;
   const grp = (id, name, list, opts = {}) => { const open = opts.open; return `<div class="w-grp ${opts.cls || ''}" data-grp="${id}"><div class="w-grph"><button class="w-grpt" data-gtog="${id}">${open ? '▾' : '▸'} ${esc(name)} <span class="muted">${list.length}</span></button>${opts.edit ? `<button class="w-sx w-gx" data-gedit="${id}" title="Renommer ou supprimer le groupe">✎</button>` : ''}</div>${open ? list.map(row).join('') || `<div class="w-gempty muted small">${opts.empty || 'Vide'}</div>` : ''}</div>`; };
-  el.innerHTML = `<div class="w-proj"><span class="w-projn" title="${esc(dir)} · double-clic pour renommer">${esc(projName(dir))}</span><button class="btn small" data-newin="${esc(dir)}" title="Nouveau fil dans ce salon">＋ Fil</button></div>`
+  el.innerHTML = `<div class="w-proj"><span class="w-projn" title="${esc(dir)} · clic pour renommer le salon">${esc(projName(dir))}</span><button class="btn small" data-newin="${esc(dir)}" title="Nouveau fil dans ce salon">＋ Fil</button></div>`
     + grp('_main', 'Fils', by._main, { open: gOpen[`${normDir(dir)}|_main`] !== false, empty: 'Aucun fil : « ＋ Fil » pour commencer.' })
     + groups.map((g) => grp(g.id, g.name, by[g.id], { open: g.open !== false, edit: true, empty: 'Range un fil ici avec ⋯' })).join('')
     + `<button class="btn small ghost w-gnew" data-gnew="1">＋ Groupe</button>`
@@ -448,7 +448,7 @@ function renderList() {
     await eraseOne(id); await refreshSessions(); renderAll();
   }; });
   el.querySelectorAll('[data-smenu]').forEach((b) => { b.onclick = (e) => { e.stopPropagation(); threadMenu(b, dir, b.dataset.smenu, groups, th[b.dataset.smenu] || {}); }; });
-  el.querySelector('.w-projn').ondblclick = (e) => { e.preventDefault(); e.stopPropagation(); renameProject(dir, e.currentTarget); };
+  el.querySelector('.w-projn').onclick = (e) => { e.preventDefault(); e.stopPropagation(); renameProject(dir, e.currentTarget); };
 }
 // menu « ⋯ » d'un fil : le ranger dans un groupe, l'archiver (ou le sortir des archives), le fermer (corbeille)
 function threadMenu(btn, dir, sid, groups, t) {
@@ -714,7 +714,7 @@ function mentionBot(bot) {
 function setFocus(dir, sid, bot) { const c = castOf(dir, sid).filter((b) => b !== bot); patchMeta(dir, { thread: { sid, room: { order: [bot, ...c] } } }); }
 function renderCast() {
   const el = $('#w-cast'); if (!el) return;
-  const dir = curDir(); const sid = S.cur; const cast = dir && sid ? castOf(dir, sid) : [];
+  const dir = curDir() || S.folder || ''; const sid = S.cur; const cast = dir ? castOf(dir, sid) : []; // sans fil ouvert : les bots du salon quand même
   if (cast.length < 2) { el.innerHTML = ''; el.hidden = true; $('#w-face')?.classList.remove('hidden'); $('#w-wrap')?.classList.remove('cast-on'); return; }
   el.hidden = false; $('#w-face')?.classList.add('hidden'); $('#w-wrap')?.classList.add('cast-on'); // à plusieurs, la pile remplace le grand visage
   const sig = cast.join(',') + '|' + S.per?.active; if (el.dataset.sig === sig) return; el.dataset.sig = sig;
@@ -1127,7 +1127,7 @@ const autoLoad = () => { try { return localStorage.getItem('paiz.autoload') !== 
 async function startService() {
   S.starting = true; S.startErr = ''; renderStart();
   try {
-    await call('/api/work/start', 'POST', {}); S.ready = true; openStream(); await refreshSessions();
+    await call('/api/work/start', 'POST', {}); S.ready = true; openStream(); await refreshSessions(); reopenLatest();
     if (autoLoad() && S.st?.engine?.lastAssetName && !S.st?.engine?.running) { try { await call('/api/work/engine/load', 'POST', {}); } catch (e) { say(e.message, 'error'); } }
   }
   catch (e) { S.startErr = e.message; }
@@ -1245,7 +1245,7 @@ function renderAll() { renderCast(); renderList(); renderHead(); renderChat(true
 
 // ------------------------------------------------------------------ actions
 async function refreshSessions() {
-  try { const r = await call('/oc/session?limit=200&order=desc'); S.sessions = r.data || []; autoRegister(); renderList(); renderHead(); renderTest(); if (S.home) HOME.render(true); } catch { /* serveur pas prêt */ }
+  try { const r = await call('/oc/session?limit=200&order=desc'); S.sessions = r.data || []; autoRegister(); renderList(); renderHead(); renderTest(); if (S.home) HOME.render(true); backfillBots(); } catch { /* serveur pas prêt */ }
   if (!S.purged) { S.purged = true; purgeTrash().catch(() => {}); }
 }
 // « Revenir ici » : annulation d'OpenCode (instantanés du dossier, terminal compris ; il faut un dépôt git). Préparer = fichiers remis
@@ -1427,6 +1427,35 @@ window.paizProject = async () => {
 };
 window.paizHome = () => setHome(true); // appelé par le logo PAIZ du bandeau (v2/shell.js)
 // ouvrir un projet : son fil le plus récent, sinon une nouvelle session dans son dossier
+// salons d'avant « les bots appartiennent au salon » : aucun bot enregistré, mais des réponses marquées dans leurs fils.
+// Une fois par salon, on relit ses fils et on y inscrit les bots qui ont répondu (réponses sans marque : le bot par défaut).
+async function backfillBots() {
+  if (S.backfilling || !S.marksReady || !S.sessions.length) return; S.backfilling = true;
+  let done = {}; try { done = JSON.parse(localStorage.getItem('paiz.botsBackfill') || '{}') || {}; } catch { done = {}; }
+  try {
+    const known = new Set((S.projects || []).map(normDir)); // seulement les salons connus (pas les dossiers de passage d'OpenCode)
+    for (const dir of [...new Set(S.sessions.map((x) => x.location?.directory).filter((d) => d && known.has(normDir(d))))]) {
+      const k = normDir(dir); if (done[k]) continue;
+      const m = metaOf(dir); if ((m.bots || []).length || Object.values(m.threads || {}).some((t) => (t.bots || []).length)) { done[k] = 1; continue; }
+      const found = new Set(); let unmarked = false;
+      for (const x of S.sessions.filter((q) => normDir(q.location?.directory) === k).slice(0, 12)) {
+        let r; try { r = await call(`/oc/session/${encodeURIComponent(x.id)}/message?limit=200&order=asc`); } catch { continue; }
+        for (const msg of (r.data || [])) if (msg.type === 'assistant' || msg.role === 'assistant') { const b = botOfMsg(msg.id); if (b) found.add(b); else unmarked = true; }
+      }
+      if (!found.size && unmarked && S.per?.active) found.add(S.per.active);
+      for (const b of found) await patchMeta(dir, { addBot: b });
+      done[k] = 1;
+    }
+  } finally { try { localStorage.setItem('paiz.botsBackfill', JSON.stringify(done)); } catch { /* ok */ } S.backfilling = false; }
+  if (S.home) HOME.render(true); renderCast();
+}
+// sortie des « limbes » : un salon ouvert sans fil (service pas encore prêt) bascule sur son dernier fil dès que la liste arrive
+function reopenLatest() {
+  if (S.cur || S.home) return; const dir = S.folder || S.proj; if (!dir) return;
+  const th = metaOf(dir).threads || {};
+  const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id) && !th[x.id]?.archived).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
+  if (ss[0]) openSession(ss[0].id);
+}
 async function openProject(dir) {
   if (!S.sessions.length) await refreshSessions(); // liste pas encore chargée (démarrage) : sinon on ouvrirait une session vide
   const th = metaOf(dir).threads || {};
@@ -1495,11 +1524,11 @@ let started = false; let timer = null; let opening = false;
 async function open() {
   if (opening) return; opening = true;
   if (!started) { call('/api/salons/test').then((t) => { S.testDir = t.dir; if (t.moved?.length) { for (const mv of t.moved) S.projects = S.projects.map((x) => (normDir(x) === normDir(mv.from) ? mv.to : x)); S.projects = [...new Set(S.projects)]; saveProjects(S.projects); } /* salons déplacés hors d'AppData */ if (!S.projects.some((x) => normDir(x) === normDir(t.dir))) { S.projects.push(t.dir); saveProjects(S.projects); } HOME.refresh?.(); }).catch(() => {});
-    call('/api/room/marks').then((m) => { syncMarks(m, (d) => call('/api/room/marks', 'POST', d).catch(() => {})); S.multi = botsInThread(S.msgs).length > 1; S.rendered = []; renderChat(true); renderCast(); }).catch(() => {});
+    call('/api/room/marks').then((m) => { syncMarks(m, (d) => call('/api/room/marks', 'POST', d).catch(() => {})); S.marksReady = true; backfillBots(); S.multi = botsInThread(S.msgs).length > 1; S.rendered = []; renderChat(true); renderCast(); }).catch(() => {});
     started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; window.paizV2?.markNav?.(); renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
   try {
     await poll();
-    if (S.st?.oc?.running && !S.ready) { S.ready = true; openStream(); await refreshSessions(); }
+    if (S.st?.oc?.running && !S.ready) { S.ready = true; openStream(); await refreshSessions(); reopenLatest(); }
   } catch { /* état indisponible : on réessaiera */ }
   opening = false;
   if (!timer) timer = setInterval(() => { if (root.closest('.view.active')) poll(); }, 1000);

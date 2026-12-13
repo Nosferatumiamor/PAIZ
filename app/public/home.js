@@ -93,7 +93,7 @@ export function initHome(ctx) {
     const n = S.st?.oc?.running ? ` · ${r.live} fil${r.live > 1 ? 's' : ''}` : '';
     return `<div class="z-proj ${sel ? 'sel' : ''} ${hot ? 'hot' : ''}" data-pick="${esc(r.dir)}" title="${esc(r.dir)}" tabindex="0">
       ${hot ? '<span class="z-hot" title="Projet en pré-chauffe">♨</span>' : ''}
-      <div class="z-ptitle">${esc(nameOf(r.dir))}</div>
+      <div class="z-ptitle"><span class="z-pren" data-ren="1" title="Clic : renommer le salon">${esc(nameOf(r.dir))}</span></div>
       <div class="z-pmeta">${esc(when(r.at))}${n}</div>
       <div class="z-pfoot"><div class="z-pbots">${bots.map((b) => `<img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false" data-pbot="${esc(b)}" data-from="${esc(r.dir)}" title="${esc(H.salts?.bots.find((x) => x.id === b)?.name || b)} : glisser hors du projet pour l'enlever, sur un autre pour l'y déplacer">`).join('')}</div><button class="z-sopt" data-sopt="${esc(r.dir)}" title="Options du salon : pré-chauffe, renommer, archiver, supprimer">⚙</button></div>
     </div>`;
@@ -125,7 +125,7 @@ export function initHome(ctx) {
       </section>
       <div class="z-hint">↓ Glisse les bots sur les salons</div>
       <section class="z-projs">
-        <div class="z-phead"><h2>Salons</h2><span class="v2-grow"></span>
+        <div class="z-phead"><h2>Salons</h2>
           <div class="h-search"><input class="input" id="h-q" placeholder="Chercher un salon…" autocomplete="off" value="${esc(H.q)}">${H.drop ? `<div class="h-drop">${dropHtml(list)}</div>` : ''}</div></div>
         ${S.st && !S.st.oc?.running ? '<div class="h-svc">Le service de discussion est arrêté : le nombre de fils s\'affichera une fois démarré. <button class="btn small" id="h-start">▶ Démarrer</button></div>' : ''}
         <div class="z-pgrid"><button class="z-proj z-pnew" id="h-newproj" data-pick="__new__" title="Glisse un bot ici, ou clique pour choisir qui invite"><span class="z-plus">＋</span><div class="z-ptitle">Nouveau salon</div><div class="z-pmeta">Glisse un bot ici</div></button>${list.slice(0, 11).map(projCard).join('')}</div>
@@ -173,7 +173,11 @@ export function initHome(ctx) {
     el.querySelectorAll('[data-open]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); H.drop = false; H.all = false; openProject(b.dataset.open); }; });
     // clic sur un salon : il passe en surbrillance et s'ouvre ; ⚙ : ses options (le met aussi en surbrillance)
     el.querySelectorAll('[data-pick]:not([data-pick="__new__"])').forEach((c) => {
-      c.onclick = (e) => { if (e.target.closest('[data-sopt]')) return; leave(() => openProject(c.dataset.pick)); };
+      c.onclick = async (e) => {
+        if (e.target.closest('[data-sopt]')) return;
+        if (e.target.closest('[data-ren]')) { e.stopPropagation(); const dir = c.dataset.pick; const n = prompt('Nouveau nom du salon :', nameOf(dir)); if (n === null || !n.trim()) return; await call('/api/work/projects/meta', 'POST', { dir, name: n.trim() }).catch((er) => say(er.message, 'error')); await load(); render(true); return; }
+        leave(() => openProject(c.dataset.pick));
+      };
       c.onkeydown = (e) => { if (e.key === 'Enter') openProject(c.dataset.pick); };
     });
     el.querySelectorAll('[data-wake]').forEach((b) => { b.onclick = async () => {

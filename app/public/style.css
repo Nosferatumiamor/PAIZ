@@ -1450,3 +1450,9 @@ body.v2 .work-chat-wrap .w-face { top: 48px; }
 .v2-quick{display:inline-flex;align-items:center;margin-right:10px}
 .v2-qpre{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted,#9aa);cursor:pointer;white-space:nowrap}
 @media (max-width:1150px){.v2-qpt{display:none}}
+
+/* nom de salon : clic = renommer ; recherche collée au titre « Salons » */
+.z-pren{cursor:text;border-bottom:1px dashed transparent}
+.z-pren:hover{border-bottom-color:currentColor}
+.w-projn{cursor:text}
+.z-phead .h-search{margin-left:16px}

@@ -196,6 +196,7 @@ function frame() {
   $('#w-dirok').onclick = () => startProject($('#w-dir').value.trim());
   const fold = (on) => { root.querySelector('.work').classList.toggle('side-off', on); $('#w-sidefold').textContent = on ? '»' : '«'; $('#w-sidefold').title = on ? 'Déplier la colonne' : 'Rabattre la colonne'; localStorage.setItem('paiz.sidefold', on ? '1' : ''); };
   $('#w-sidefold').onclick = () => fold(!root.querySelector('.work').classList.contains('side-off'));
+  S.fold = fold;
   fold(localStorage.getItem('paiz.sidefold') === '1');
   $('#w-archbtn').onclick = openArchive;
   $('#w-gear').onclick = (e) => { e.stopPropagation(); openGear(e.currentTarget); };
@@ -1420,7 +1421,7 @@ window.paizProject = async () => {
   setHome(false);
   if (S.cur) return;
   if (!S.sessions.length) await refreshSessions();
-  const live = S.sessions.filter((x) => !sessTrashed(x.id) && x.location?.directory);
+  const live = S.sessions.filter((x) => !sessTrashed(x.id) && x.location?.directory && !metaOf(x.location.directory).archived && !metaOf(x.location.directory).threads?.[x.id]?.archived);
   const last = live.find((x) => x.id === localStorage.getItem('paiz.lastSession')) || live.sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0))[0];
   if (last) openSession(last.id);
 };
@@ -1428,10 +1429,11 @@ window.paizHome = () => setHome(true); // appelé par le logo PAIZ du bandeau (v
 // ouvrir un projet : son fil le plus récent, sinon une nouvelle session dans son dossier
 async function openProject(dir) {
   if (!S.sessions.length) await refreshSessions(); // liste pas encore chargée (démarrage) : sinon on ouvrirait une session vide
-  const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id)).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
+  const th = metaOf(dir).threads || {};
+  const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id) && !th[x.id]?.archived).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
   if (inTrash(dir)) { S.trash = S.trash.filter((t) => t.sid || normDir(t.dir) !== normDir(dir)); saveTrash(); }
   call('/api/work/projects/meta', 'POST', { dir, touch: true, ...(metaOf(dir).archived ? { archived: false } : {}) }).catch(() => {}); // rouvrir un salon archivé le ressort
-  setHome(false);
+  setHome(false); S.fold?.(false); // ouvrir un salon montre toujours ses fils
   if (ss[0]) openSession(ss[0].id); else startProject(dir);
 }
 async function newProject() {

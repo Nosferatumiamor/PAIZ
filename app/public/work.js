@@ -1403,7 +1403,7 @@ const HOME = initHome({
 let started = false; let timer = null; let opening = false;
 async function open() {
   if (opening) return; opening = true;
-  if (!started) { call('/api/salons/test').then((t) => { S.testDir = t.dir; if (!S.projects.some((x) => normDir(x) === normDir(t.dir))) { S.projects.push(t.dir); saveProjects(S.projects); } HOME.refresh?.(); }).catch(() => {});
+  if (!started) { call('/api/salons/test').then((t) => { S.testDir = t.dir; if (t.moved?.length) { for (const mv of t.moved) S.projects = S.projects.map((x) => (normDir(x) === normDir(mv.from) ? mv.to : x)); S.projects = [...new Set(S.projects)]; saveProjects(S.projects); } /* salons déplacés hors d'AppData */ if (!S.projects.some((x) => normDir(x) === normDir(t.dir))) { S.projects.push(t.dir); saveProjects(S.projects); } HOME.refresh?.(); }).catch(() => {});
     call('/api/room/marks').then((m) => { syncMarks(m, (d) => call('/api/room/marks', 'POST', d).catch(() => {})); S.multi = botsInThread(S.msgs).length > 1; S.rendered = []; renderChat(true); renderCast(); }).catch(() => {});
     started = true; HOME.loadPreheat(); frame(); HOME.attach($('#w-home')); root.dataset.home = S.home ? '1' : ''; document.body.dataset.zen = S.home ? '1' : ''; window.paizV2?.markNav?.(); renderAll(); renderTasks(); pollTasks(); loadPersona(); loadServerProjects().then(() => { renderList(); autoRegister(); }); }
   try {

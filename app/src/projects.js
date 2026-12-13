@@ -99,3 +99,10 @@ export function revealFolder(dir) {
   if (process.platform === 'win32') spawn('explorer.exe', [path.resolve(dir)], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
   else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [dir], { detached: true, stdio: 'ignore' }).unref();
 }
+
+// Déplace un dossier de projet (salon) dans la liste : son nom, ses bots, ses fils rangés suivent. Rien n'est supprimé.
+export function moveProjectDir(db, from, to) {
+  const o = read(db); const p = o.projects.find((x) => norm(x.dir) === norm(from)); if (!p) return false;
+  const dup = o.projects.find((x) => norm(x.dir) === norm(to)); if (dup && dup !== p) o.projects.splice(o.projects.indexOf(dup), 1);
+  p.dir = to; write(db, o); return true;
+}

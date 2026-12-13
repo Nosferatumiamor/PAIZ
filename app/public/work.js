@@ -1267,6 +1267,7 @@ async function rewindTo(mid) {
   }
 }
 async function openSession(id) {
+  try { localStorage.setItem('paiz.lastSession', id); } catch { /* stockage plein */ }
   S.cur = id; S.folder = ''; S.proj = S.sessions.find((x) => x.id === id)?.location?.directory || S.proj; S.stick = true; S.msgs = []; S.rendered = []; $('#w-chat').innerHTML = '';
   renderAll();
   try {
@@ -1414,10 +1415,19 @@ function setHome(on) {
   window.paizV2?.markNav?.();
   if (S.home) { S.homeAt = Date.now(); HOME.enter(); } else { renderAll(); $('#w-text')?.focus(); }
 }
-window.paizProject = () => setHome(false); // bouton « Projet » du bandeau : revient à la dernière discussion ouverte
+// bouton « Salon » du bandeau : revient à la discussion ouverte ; s'il n'y en a pas (démarrage), rouvre le dernier fil actif
+window.paizProject = async () => {
+  setHome(false);
+  if (S.cur) return;
+  if (!S.sessions.length) await refreshSessions();
+  const live = S.sessions.filter((x) => !sessTrashed(x.id) && x.location?.directory);
+  const last = live.find((x) => x.id === localStorage.getItem('paiz.lastSession')) || live.sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0))[0];
+  if (last) openSession(last.id);
+};
 window.paizHome = () => setHome(true); // appelé par le logo PAIZ du bandeau (v2/shell.js)
 // ouvrir un projet : son fil le plus récent, sinon une nouvelle session dans son dossier
-function openProject(dir) {
+async function openProject(dir) {
+  if (!S.sessions.length) await refreshSessions(); // liste pas encore chargée (démarrage) : sinon on ouvrirait une session vide
   const ss = S.sessions.filter((x) => normDir(x.location?.directory) === normDir(dir) && !sessTrashed(x.id)).sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
   if (inTrash(dir)) { S.trash = S.trash.filter((t) => t.sid || normDir(t.dir) !== normDir(dir)); saveTrash(); }
   call('/api/work/projects/meta', 'POST', { dir, touch: true, ...(metaOf(dir).archived ? { archived: false } : {}) }).catch(() => {}); // rouvrir un salon archivé le ressort

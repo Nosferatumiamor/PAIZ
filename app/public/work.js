@@ -1325,7 +1325,7 @@ async function poll() {
 }
 
 // ---- Barre des tâches, plans, To-do : module séparé
-const TB = initTasksBar({ root, call, say, esc, nf, copyText, getMsgs: () => S.msgs, getDir: () => sessionDir() });
+const TB = initTasksBar({ root, call, say, esc, nf, copyText, getMsgs: () => S.msgs, getDir: () => sessionDir(), faceOf: (id) => faceOf(id), salonBots: () => (curDir() ? castOf(curDir(), S.cur) : []), activeBot: () => S.per?.active || "assistant", isPaizSalon: (d) => { const t = S.testDir ? normDir(S.testDir).replace(/\\[^\\]+$/, "") : ""; return !!t && normDir(d).startsWith(t + "\\"); } });
 const { renderTasks, pollTasks } = TB;
 initMemory({ root, call, say, esc, getDir: () => sessionDir(), getMsgs: () => S.msgs });
 

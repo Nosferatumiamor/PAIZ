@@ -16,22 +16,41 @@ export function initTasksBar(ctx) {
   function renderTasks() {
     const el = $('#w-tasks'); if (!el) return;
     const act = T.list.filter(live).length; const drafts = T.list.filter((t) => t.status === 'draft').length;
-    const rows = T.list.map((t) => {
+    // les étapes d'un même travail ne font qu'une carte : progression = étapes finies + avancement de l'étape en cours
+    const groups = new Map(); const items = [];
+    for (const t of T.list) { if (!t.group) { items.push(t); continue; } if (!groups.has(t.group)) { groups.set(t.group, []); items.push({ isGroup: true, id: t.group }); } groups.get(t.group).push(t); }
+    const botName = (id) => T.bots?.find((b) => b.id === id)?.name || '';
+    const face = (id) => (id ? `<img class="w-task-av" src="/v2/faces/${esc(ctx.faceOf ? ctx.faceOf(id) : id)}-normal.webp" alt="" title="${esc(botName(id))}">` : '');
+    const groupRow = (g) => {
+      const list = groups.get(g.id).sort((a, b) => a.stepNo - b.stepNo); const n = list[0].stepOf || list.length;
+      const cur = list.find((x) => ['running', 'paused'].includes(x.status)) || list.find((x) => ['failed'].includes(x.status)) || list.find((x) => x.status === 'queued') || list.find((x) => x.status === 'draft') || list[list.length - 1];
+      const ndone = list.filter((x) => x.status === 'done').length;
+      const status = list.some((x) => x.status === 'running') ? 'running' : list.some((x) => x.status === 'paused') ? 'paused' : list.some((x) => x.status === 'failed') ? 'failed' : ndone === n ? 'done' : list.some((x) => x.status === 'queued') ? 'queued' : list.every((x) => x.status === 'draft') ? 'draft' : 'cancelled';
+      const pct = status === 'done' ? 100 : Math.round(((ndone + pctOf(cur) / 100) / n) * 100);
+      const who = botName(list[0].bot) || 'Le bot';
+      const sub = status === 'running' ? `étape ${cur.stepNo}/${n} · ${who} écrit… ${nf(cur.outTok)} jetons${eta(cur)}` : status === 'done' ? `${n} étapes faites · prête à lire` : status === 'failed' ? `étape ${cur.stepNo}/${n} : ${cur.error}` : status === 'queued' ? `étape ${cur.stepNo}/${n} · ${cur.note || 'attend son tour'}` : status === 'draft' ? `${n} étapes · à relire avant de lancer` : status === 'paused' ? `étape ${cur.stepNo}/${n} · ${cur.note || 'en pause'}` : (cur.note || 'arrêtée');
+      const cls = status === 'failed' ? 'warn' : (status === 'cancelled' || status === 'paused') ? 'pause' : '';
+      return `<div class="w-task ${status} w-tgroup" data-task="${esc(cur.id)}" title="Voir l'étape ${cur.stepNo}">`
+        + `<div class="w-task-h">${face(list[0].bot)}<span class="w-task-t">🪜 ${esc(list[0].title.replace(/ · \d+\/\d+$/, ''))}</span><span class="muted small">${ndone}/${n}</span>${status !== 'running' ? `<button class="w-task-x" data-delgroup="${esc(g.id)}" title="Retirer ce travail (toutes ses étapes)">✕</button>` : ''}</div>`
+        + `<div class="w-track w-steps">${list.map((x) => `<i class="${x.status}"></i>`).join('')}<div class="w-fill ${cls}" style="width:${pct}%"></div></div><div class="muted small w-task-s">${esc(sub)}</div></div>`;
+    };
+    const rows = items.map((t) => {
+      if (t.isGroup) return groupRow(t);
       const cls = t.status === 'failed' ? 'warn' : (t.status === 'cancelled' || t.status === 'paused') ? 'pause' : '';
-      const sub = t.status === 'running' ? `${nf(t.outTok)} jetons${t.tps ? ` · ${t.tps} tok/s` : ''}${eta(t)}` : t.status === 'queued' || t.status === 'paused' ? (t.note || 'dans la file')
+      const sub = t.status === 'running' ? `${t.bot ? `${botName(t.bot) || 'Le bot'} écrit… ` : ''}${nf(t.outTok)} jetons${t.tps ? ` · ${t.tps} tok/s` : ''}${eta(t)}` : t.status === 'queued' || t.status === 'paused' ? (t.note || 'dans la file')
         : t.status === 'draft' ? (t.fromPlan ? 'plan à relire avant de lancer' : 'à relire avant de lancer') : t.status === 'failed' ? t.error : `${nf(t.chars)} caractères${t.truncated ? ' · ⚠ coupée (limite ou contexte plein)' : ''}${t.draftId ? ' · plan prêt' : ''}`;
       const ed = editable(t);
       return `<div class="w-task ${t.status}${T.sel.has(t.id) ? ' sel' : ''}" data-task="${esc(t.id)}" ${ed ? 'draggable="true"' : ''} title="${ed ? 'Ouvrir pour lire, modifier, choisir le modèle' : 'Voir le texte'}">`
         + `<div class="w-task-h">${ed ? `<input type="checkbox" class="w-task-cb" data-sel="${esc(t.id)}" ${T.sel.has(t.id) ? 'checked' : ''} title="Sélectionner">` : ''}`
-        + `<span class="w-task-t" title="${esc(t.modelName || 'Modèle de la discussion')}">${t.kind === 'plan' ? '🗺 ' : ''}${esc(t.title)}${t.modelName ? ` <span class="muted small">· ${esc(shortModel(t))}</span>` : ''}</span>`
+        + `${face(t.bot)}<span class="w-task-t" title="${esc(t.modelName || 'Modèle de la discussion')}">${t.kind === 'plan' ? '🗺 ' : ''}${esc(t.title)}${t.modelName ? ` <span class="muted small">· ${esc(shortModel(t))}</span>` : ''}</span>`
         + `<span class="muted small">${ST[t.status] || t.status}</span>${t.status !== 'running' ? `<button class="w-task-x" data-del="${esc(t.id)}" title="Retirer">✕</button>` : ''}</div>`
         + `<div class="w-track"><div class="w-fill ${cls}${t.status === 'running' && (!t.outTok || !t.maxTokens) ? ' ind' : ''}" style="width:${pctOf(t)}%"></div></div><div class="muted small w-task-s">${esc(sub)}</div></div>`;
     }).join('');
     const nsel = [...T.sel].filter((id) => T.list.some((t) => t.id === id && editable(t))).length;
     el.innerHTML = `<div class="w-tasks-h"><b>📋 Tâches${act ? ` (${act})` : ''}${drafts ? ` · ${drafts} brouillon${drafts > 1 ? 's' : ''}` : ''}</b><span style="flex:1;min-width:0"></span>`
       + `${T.list.some((t) => !live(t) && t.status !== 'draft') ? '<button class="btn small ghost" id="w-tclear" title="Retirer les tâches terminées">Vider</button>' : ''}`
-      + `<button class="btn small" id="w-tnew" title="Ajouter une tâche">＋</button></div>`
-      + (rows || '<div class="muted small" style="padding:4px">Aucune tâche. Les grosses demandes passent ici ; « 🗺 Plan » fait rédiger un plan par un modèle, qui arrive ici en brouillon.</div>')
+      + `<button class="btn small" id="w-tnew" title="Confier une tâche à un bot">＋</button></div>`
+      + (rows || '<div class="w-tk-empty"><div class="muted small">Un long travail à confier ? Un bot s’en occupe en fond, étape par étape, et te prévient quand c’est prêt.</div><button class="btn small primary" id="w-tnew2">📋 Confier une tâche</button></div>')
       + `<div class="w-tasks-f"><button class="btn small ${T.queueOn ? '' : 'primary'}" id="w-qplay" title="${nsel ? 'Lancer les tâches cochées' : 'Lancer / reprendre la file'}">▶${nsel ? ` ${nsel}` : ''}</button>`
       + `<button class="btn small" id="w-qpause" title="Pause exacte de la tâche en cours">⏸</button><button class="btn small danger" id="w-qstop" title="Arrêter la tâche en cours (annulée)">■</button>`
       + `<span class="muted small" style="flex:1;text-align:right">${T.queueOn ? 'file active' : 'file en pause'}</span></div>`;
@@ -40,12 +59,17 @@ export function initTasksBar(ctx) {
     if (!root.closest('.view.active')) return;
     try {
       const r = await call('/api/tasks'); T.queueOn = r.queueOn !== false;
+      if (!T.bots || Date.now() - (T.botsAt || 0) > 60000) { T.botsAt = Date.now(); call('/api/salt').then((x) => { T.bots = x.bots || []; T.sig = ''; }).catch(() => {}); }
       const s = JSON.stringify([r.tasks, r.queueOn]);
       if (s !== T.sig) {
         T.sig = s; T.list = r.tasks;
         for (const t of r.tasks) { // un plan qui vient de se terminer : notification
           const was = T.prev.get(t.id); if (t.kind === 'notes' && t.status === 'done' && was && was !== 'done') { say(t.note || 'To-do mise à jour.'); loadIdeas(); }
           if (t.kind === 'plan' && t.status === 'done' && t.draftId && was && was !== 'done') say(`Plan prêt : « ${t.title.replace(/^Plan : /, '')} ». Brouillon ajouté à la barre des tâches.`);
+          if ((t.kind || 'exec') === 'exec' && was && ['running', 'paused'].includes(was) && ['done', 'failed'].includes(t.status) && (!t.group || t.stepNo >= t.stepOf || t.status === 'failed')) { // travail fini : prévenir
+            const who = T.bots?.find((b) => b.id === t.bot)?.name || 'La tâche'; const title = t.title.replace(/ · \d+\/\d+$/, '');
+            say(t.status === 'done' ? `✓ ${who} a fini « ${title} ». Clique sur la tâche dans 🧰 Work pour lire.` : `⚠ ${who} n’a pas pu finir « ${title} » : ${t.error || 'échec'}`, t.status === 'done' ? undefined : 'error');
+          }
           T.prev.set(t.id, t.status);
         }
         renderTasks(); renderPlanBar();
@@ -97,33 +121,71 @@ export function initTasksBar(ctx) {
   const MAXOPT = '<option value="0">Jusqu’à la fin (recommandé)</option><option value="1500">≈ 1 500 jetons (court)</option><option value="4000">≈ 4 000 jetons</option><option value="8000">≈ 8 000 jetons</option><option value="16000">≈ 16 000 jetons</option>';
   const MODELOPT = '<option value="chat">Celui de la discussion (déjà chargé)</option>';
 
-  function openNewTask(prefill = '') {
+  // « Confier une tâche » : qui s'en charge (un bot), ce qu'il doit faire ; une liste = des étapes faites l'une après l'autre.
+  // Le reste (modèle précis, dossier, fichiers, longueur, vitesse) est replié dans « Réglages avancés ».
+  const stepsOf = (text) => { // même règle que le serveur (splitSteps)
+    const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean); const re = /^(\d+[.)]|[-*•])\s+/;
+    const items = lines.filter((l) => re.test(l)).map((l) => l.replace(re, '').trim()).filter(Boolean);
+    return items.length >= 2 ? { goal: lines.filter((l) => !re.test(l)).join('\n').trim(), steps: items.slice(0, 30) } : { goal: String(text || '').trim(), steps: [] };
+  };
+  async function openNewTask(prefill = '', opts = {}) {
     const m = modal(); T.view = null;
     const W = 'width:100%;max-width:none;box-sizing:border-box';
-    const st = { project: ctx.getDir?.() || '', files: [] };
-    m.innerHTML = `<div class="care-box w-tbox wide"><button class="w-x" id="w-tm-x" title="Fermer">✕</button><h2>📋 Nouvelle tâche</h2><p class="muted small">Elle part dans la file, ou reste en brouillon si tu veux la relire avant. Un autre modèle que celui de la discussion se lance à côté, le temps de la file.</p>`
-      + `<input class="input" id="w-tnew-title" placeholder="Titre (facultatif)" style="${W}"><label class="w-sel" style="display:flex;margin:6px 0">Modèle <select id="w-tnew-model" style="flex:1">${MODELOPT}</select></label>`
-      + `<div class="w-te-opts"><div class="w-te-row"><span class="w-te-k">Dossier de travail</span><span class="w-te-v" id="w-tn-dir"></span><button class="btn small" id="w-tn-dirpick">Changer…</button><button class="btn small ghost" id="w-tn-dirnone" title="Sans dossier : la tâche rend seulement un texte">Aucun</button></div>`
-      + `<div class="w-te-row"><span class="w-te-k">Fichiers à reprendre</span><span class="w-te-v" id="w-tn-files"></span><button class="btn small" id="w-tn-fileadd">＋ Ajouter…</button></div>`
-      + `<div class="w-te-row" id="w-tn-speedrow"><span class="w-te-k">Vitesse du modèle de tâche</span><select id="w-tn-speed"><option value="auto">Auto (selon la VRAM libre)</option><option value="discret">Discret : GPU libre</option><option value="leger">Léger</option><option value="normal">Normal</option><option value="vif">Vif</option><option value="rapide">Rapide : cache VRAM large</option></select></div></div>`
-      + `<textarea class="input" id="w-tnew-spec" rows="14" style="${W};min-height:38vh" placeholder="Cahier des charges : ce que le modèle doit produire, contraintes, format de la réponse…">${esc(prefill)}</textarea>`
-      + `<div class="toolbar" style="margin-top:10px"><label class="w-sel">Réponse maximale <select id="w-tnew-max">${MAXOPT}</select></label><span class="grow"></span><button class="btn" id="w-tm-draft">En brouillon</button><button class="btn primary" id="w-tm-ok">Mettre en file</button></div></div>`;
-    m.classList.remove('hidden'); fillModels($('#w-tnew-model'), 'chat', 'new');
+    const d0 = ctx.getDir?.() || ''; // un salon créé par PAIZ n'est pas un projet de code : la tâche rend un texte (dossier au choix dans les réglages avancés)
+    const st = { project: d0 && !ctx.isPaizSalon?.(d0) ? d0 : '', files: [], bot: opts.bot || ctx.salonBots?.()[0] || ctx.activeBot?.() || 'assistant' }; // par défaut : le bot qui a le focus dans le salon
+    let bots = []; try { bots = (await call('/api/salt')).bots || []; } catch { /* liste indisponible */ }
+    const here = ctx.salonBots?.() || []; bots.sort((x, y) => (here.includes(y.id) ? 1 : 0) - (here.includes(x.id) ? 1 : 0));
+    const face = (id) => `/v2/faces/${esc(ctx.faceOf ? ctx.faceOf(id) : id)}-normal.webp`;
+    m.innerHTML = `<div class="care-box w-tbox wide"><button class="w-x" id="w-tm-x" title="Fermer">✕</button><h2>📋 Confier une tâche</h2>
+      <p class="muted small">Un travail qui prend du temps : le bot s’en occupe en fond, pendant que tu fais autre chose. Tu es prévenu quand c’est prêt.</p>
+      <div class="w-tk-lab">Qui s’en charge ?</div><div class="w-tk-bots" id="w-tk-bots">${bots.map((b) => `<button class="w-tk-bot" data-tkbot="${esc(b.id)}" title="${esc(b.role || b.name)}"><img src="${face(b.id)}" alt=""><span>${esc(b.name)}</span><small>${b.brain === 'mule' ? '🐴 mule' : here.includes(b.id) ? 'dans le salon' : ''}</small></button>`).join('')}</div>
+      <div class="w-tk-lab">Que doit-il faire ?</div>
+      <textarea class="input" id="w-tnew-spec" rows="9" style="${W};min-height:26vh" placeholder="Ex. : Fais le tri dans mes notes de réunion.&#10;1. Lis-les toutes&#10;2. Range-les par sujet&#10;3. Résume chaque sujet en quelques points">${esc(prefill)}</textarea>
+      <div class="w-tk-steps muted small" id="w-tk-steps"></div>
+      <div class="w-tk-brain small" id="w-tk-brain"></div>
+      <details class="w-tk-adv"><summary>Réglages avancés</summary>
+        <input class="input" id="w-tnew-title" placeholder="Titre (facultatif : sinon la première ligne)" style="${W};margin:6px 0">
+        <label class="w-sel" style="display:flex;margin:6px 0">Modèle <select id="w-tnew-model" style="flex:1">${MODELOPT}</select></label>
+        <div class="w-te-opts"><div class="w-te-row"><span class="w-te-k">Dossier de travail</span><span class="w-te-v" id="w-tn-dir"></span><button class="btn small" id="w-tn-dirpick">Changer…</button><button class="btn small ghost" id="w-tn-dirnone" title="Sans dossier : la tâche rend seulement un texte">Aucun</button></div>
+        <div class="w-te-row"><span class="w-te-k">Fichiers à reprendre</span><span class="w-te-v" id="w-tn-files"></span><button class="btn small" id="w-tn-fileadd">＋ Ajouter…</button></div>
+        <div class="w-te-row" id="w-tn-speedrow"><span class="w-te-k">Vitesse du modèle de tâche</span><select id="w-tn-speed"><option value="auto">Auto (selon la VRAM libre)</option><option value="discret">Discret : GPU libre</option><option value="leger">Léger</option><option value="normal">Normal</option><option value="vite">Vite</option></select></div></div>
+        <label class="w-sel">Longueur de chaque réponse <select id="w-tnew-max">${MAXOPT}</select></label>
+      </details>
+      <div class="toolbar" style="margin-top:12px"><span class="grow"></span><button class="btn" id="w-tm-draft" title="La garder de côté pour la relire avant de la lancer">Garder en brouillon</button><button class="btn primary" id="w-tm-ok">▶ C’est parti</button></div></div>`;
+    m.classList.remove('hidden'); await fillModels($('#w-tnew-model'), 'chat', 'new');
+    const botOf = () => bots.find((b) => b.id === st.bot);
     const base = (f) => String(f).split(/[\\/]/).pop();
     const paint = () => {
+      m.querySelectorAll('[data-tkbot]').forEach((b) => b.classList.toggle('on', b.dataset.tkbot === st.bot));
+      const sp = stepsOf($('#w-tnew-spec').value);
+      $('#w-tk-steps').innerHTML = sp.steps.length ? `🪜 <b>${sp.steps.length} étapes</b> : elles passeront l’une après l’autre, chacune avec le résultat de la précédente. ${sp.steps.map((x, i) => `<span class="w-tk-step">${i + 1}. ${esc(x.slice(0, 40))}</span>`).join('')}` : 'Astuce : écris une liste (1. 2. 3. ou des tirets) et chaque ligne devient une étape.';
+      const v = $('#w-tnew-model').value; const b = botOf();
+      $('#w-tk-brain').innerHTML = v !== 'chat' ? `Modèle choisi à la main : <b>${esc($('#w-tnew-model').selectedOptions[0]?.textContent || '')}</b>`
+        : b?.brain === 'mule' ? `🐴 ${esc(b.name)} travaille avec la mule : <b>${esc(muleName() || 'choisis son modèle dans « Réglages avancés »')}</b>` : `🧠 ${esc(b?.name || 'Le bot')} pense avec le modèle de la discussion (déjà chargé).`;
       $('#w-tn-dir').textContent = st.project || 'aucun : la tâche rend un texte, à lire dans la tâche';
       $('#w-tn-files').innerHTML = st.files.length ? st.files.map((f, i) => `<span class="v2-chip" title="${esc(f)}">${esc(base(f))} <button class="w-te-fx" data-fx="${i}" title="Retirer">✕</button></span>`).join(' ') : '<span class="muted">aucun (le modèle part de zéro)</span>';
       $('#w-tn-files').querySelectorAll('[data-fx]').forEach((x) => { x.onclick = () => { st.files.splice(Number(x.dataset.fx), 1); paint(); }; });
-      const v = $('#w-tnew-model').value; $('#w-tn-speedrow').style.display = v && v !== 'chat' && !v.startsWith('cloud:') ? '' : 'none';
+      const mv = modelFor(); $('#w-tn-speedrow').style.display = mv && mv !== 'chat' && !mv.startsWith('cloud:') ? '' : 'none';
     };
-    $('#w-tnew-model').addEventListener('change', paint); setTimeout(paint, 400); paint();
+    // modèle de la mule : le dernier modèle local choisi pour une tâche de mule (gardé dans ce navigateur)
+    const muleId = () => { try { return localStorage.getItem('paiz.taskModel.mule') || ''; } catch { return ''; } };
+    const muleName = () => { const o = [...$('#w-tnew-model').options].find((x) => x.value === muleId()); return o ? o.textContent : ''; };
+    const modelFor = () => { const v = $('#w-tnew-model').value; if (v !== 'chat') return v; return botOf()?.brain === 'mule' && muleId() ? muleId() : 'chat'; };
+    $('#w-tnew-model').addEventListener('change', () => { const v = $('#w-tnew-model').value; if (botOf()?.brain === 'mule' && v !== 'chat' && !v.startsWith('cloud:')) { try { localStorage.setItem('paiz.taskModel.mule', v); } catch { /* ok */ } } paint(); });
+    m.querySelectorAll('[data-tkbot]').forEach((b) => { b.onclick = () => { st.bot = b.dataset.tkbot; paint(); }; });
+    $('#w-tnew-spec').addEventListener('input', paint); paint();
     $('#w-tn-dirpick').onclick = async () => { try { const r = await call('/api/pick-folder', 'POST', { start: st.project }); if (r.path) { st.project = r.path; paint(); } } catch (e) { say(e.message, 'error'); } };
     $('#w-tn-dirnone').onclick = () => { st.project = ''; paint(); };
     $('#w-tn-fileadd').onclick = async () => { try { const r = await call('/api/pick-files', 'POST', { start: st.project }); if (r.paths?.length) { st.files = [...new Set([...st.files, ...r.paths])]; paint(); } } catch (e) { say(e.message, 'error'); } };
     $('#w-tm-x').onclick = closeModal;
     const add = (draft) => async () => {
-      const spec = $('#w-tnew-spec').value.trim(); if (!spec) return;
-      try { const t = await call('/api/tasks', 'POST', { spec, title: $('#w-tnew-title').value.trim(), source: 'manuel', project: st.project, files: st.files, speed: $('#w-tn-speed').value, maxTokens: Number($('#w-tnew-max').value), model: $('#w-tnew-model').value, draft }); say(`${draft ? 'Brouillon ajouté' : 'Tâche ajoutée'} : ${t.title}`); closeModal(); await pollTasks(); } catch (e) { say(e.message, 'error'); }
+      const raw = $('#w-tnew-spec').value.trim(); if (!raw) { $('#w-tnew-spec').focus(); return; }
+      const sp = stepsOf(raw); const b = botOf();
+      try {
+        await call('/api/tasks', 'POST', { spec: sp.steps.length ? (sp.goal || raw) : raw, steps: sp.steps.length ? sp.steps : undefined, title: $('#w-tnew-title').value.trim(), source: 'manuel', project: st.project, files: st.files, speed: $('#w-tn-speed').value, maxTokens: Number($('#w-tnew-max').value), model: modelFor(), bot: st.bot, draft });
+        say(draft ? 'Gardée en brouillon.' : `${b?.name || 'Le bot'} s’y met${sp.steps.length ? ` (${sp.steps.length} étapes)` : ''}. Tu seras prévenu quand c’est prêt.`);
+        closeModal(); pollTasks();
+      } catch (e) { say(e.message, 'error'); }
     };
     $('#w-tm-ok').onclick = add(false); $('#w-tm-draft').onclick = add(true);
     setTimeout(() => $('#w-tnew-spec')?.focus(), 30);
@@ -229,8 +291,9 @@ export function initTasksBar(ctx) {
   // ------------------------------------------------------------ clics et glisser-déposer
   root.addEventListener('click', async (e) => {
     const cb = e.target.closest('[data-sel]'); if (cb) { e.stopPropagation(); if (cb.checked) T.sel.add(cb.dataset.sel); else T.sel.delete(cb.dataset.sel); renderTasks(); return; }
+    const dg = e.target.closest('[data-delgroup]'); if (dg) { e.stopPropagation(); const ids = T.list.filter((x) => x.group === dg.dataset.delgroup).map((x) => x.id); if (ids.length > 1 && !confirm(`Retirer ce travail et ses ${ids.length} étapes ?`)) return; for (const id of ids) await call(`/api/tasks/${id}`, 'DELETE').catch(() => {}); pollTasks(); return; }
     const del = e.target.closest('[data-del]'); if (del) { e.stopPropagation(); await call(`/api/tasks/${del.dataset.del}`, 'DELETE').catch((er) => say(er.message, 'error')); T.sel.delete(del.dataset.del); pollTasks(); return; }
-    if (e.target.closest('#w-tnew')) { openNewTask(); return; }
+    if (e.target.closest('#w-tnew') || e.target.closest('#w-tnew2')) { openNewTask(); return; }
     if (e.target.closest('#w-tclear')) { await call('/api/tasks/clear', 'POST').catch(() => {}); T.sig = ''; pollTasks(); return; }
     if (e.target.closest('#w-qplay')) { try { const ids = [...T.sel].filter((id) => T.list.some((t) => t.id === id && t.status === 'draft')); if (ids.length) await call('/api/tasks/launch', 'POST', { ids }); T.sel.clear(); await call('/api/tasks/queue', 'POST', { action: 'play' }); T.sig = ''; pollTasks(); } catch (er) { say(er.message, 'error'); } return; }
     if (e.target.closest('#w-qpause')) { await call('/api/tasks/queue', 'POST', { action: 'pause' }).catch((er) => say(er.message, 'error')); T.sig = ''; pollTasks(); return; }

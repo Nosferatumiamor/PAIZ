@@ -1416,3 +1416,17 @@ body.v2 .work-chat-wrap .w-face { top: 48px; }
 .z-track > .z-peb.edge-r .z-more { left: auto; right: 0; transform: translate(0, -4px); } .z-track > .z-peb.edge-r:hover .z-more { transform: translate(0, 0); }
 .z-hint { text-align: center; margin: 22px 0 -6px; color: var(--muted); font: 600 12px/1 var(--sans, sans-serif); letter-spacing: .02em; opacity: .55; }
 .z-hint { margin: calc(-5vh + 4px) 0 -2.5vh; }
+/* ---- « Confier une tâche » : un bot, ce qu'il doit faire, des étapes ---- */
+.w-tk-lab { margin: 12px 0 6px; font: 800 11px/1 var(--sans, sans-serif); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.w-tk-bots { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.w-tk-bot { appearance: none; flex: 0 0 78px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border: 1px solid transparent; border-radius: 14px; background: transparent; color: var(--text); cursor: pointer; font: 700 12px/1.1 var(--sans, sans-serif); }
+.w-tk-bot img { width: 44px; height: 44px; border-radius: 50%; opacity: .6; filter: grayscale(.4); transition: all .15s; }
+.w-tk-bot small { font-weight: 600; font-size: 10px; color: var(--muted); min-height: 11px; }
+.w-tk-bot:hover img { opacity: 1; filter: none; }
+.w-tk-bot.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); } .w-tk-bot.on img { opacity: 1; filter: none; box-shadow: 0 0 0 2px var(--accent); }
+.w-tk-steps { margin: 6px 2px; line-height: 1.7; } .w-tk-step { display: inline-block; margin: 0 4px; padding: 0 7px; border-radius: 8px; background: rgba(255, 255, 255, .05); }
+.w-tk-brain { margin: 4px 2px 2px; color: var(--muted); }
+.w-tk-adv { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 6px; } .w-tk-adv summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.w-task-av { width: 20px; height: 20px; border-radius: 50%; flex: 0 0 20px; margin-right: 2px; }
+.w-steps { position: relative; } .w-steps i { display: none; }
+.w-tk-empty { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 6px 4px; }

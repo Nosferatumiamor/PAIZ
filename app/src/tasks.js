@@ -13,6 +13,7 @@ import { isOfficial, engineReady } from './engine.js';
 import { engineConfig, engineHealth, ensureSlots, restoreSlots, mainAssetId, mainLoading, auxCurrent, auxPort, startAux, stopAux } from './engine.js';
 import { getAsset } from './db.js';
 import { relayStatus } from './proxy.js';
+import { listPersonas } from './persona.js';
 
 // Garde-fou : une tâche de fond ne doit jamais paralyser le PC. RAM disponible (libre + cache récupérable) et VRAM libre sont surveillées ;
 // sous le seuil bas la tâche est mise en PAUSE (le moteur s'arrête au prochain jeton avec un point de reprise), elle repart exacte dès que la mémoire remonte.
@@ -51,7 +52,7 @@ function save(force = false) {
   try { fs.mkdirSync(DATA_DIR, { recursive: true }); fs.writeFileSync(FILE() + '.tmp', JSON.stringify(tasks)); fs.renameSync(FILE() + '.tmp', FILE()); } catch { /* disque plein : la file reste en mémoire */ }
 }
 const pub = (t, withText) => ({ id: t.id, title: t.title, status: t.status, note: t.note || '', maxTokens: t.maxTokens, outTok: t.outTok || 0, createdAt: t.createdAt, startedAt: t.startedAt || 0, endedAt: t.endedAt || 0,
-  tps: t.tps || 0, error: t.error || '', truncated: !!t.truncated, chars: (t.text || '').length, source: t.source || '', model: t.model || 'chat', modelName: t.modelName || '', kind: t.kind || 'exec', draftId: t.draftId || '', fromPlan: t.fromPlan || '', manual: !!t.manual, project: t.project || '', workDir: t.workDir || '', speed: t.speed || 'auto', files: t.files || [], ...(withText ? { spec: t.spec, text: t.text || '' } : { tail: (t.text || '').slice(-160) }) });
+  tps: t.tps || 0, error: t.error || '', truncated: !!t.truncated, chars: (t.text || '').length, source: t.source || '', model: t.model || 'chat', modelName: t.modelName || '', kind: t.kind || 'exec', draftId: t.draftId || '', fromPlan: t.fromPlan || '', manual: !!t.manual, project: t.project || '', workDir: t.workDir || '', speed: t.speed || 'auto', files: t.files || [], bot: t.bot || '', group: t.group || '', stepNo: t.stepNo || 0, stepOf: t.stepOf || 0, goal: t.goal || '', stepText: t.stepText || '', ...(withText ? { spec: t.spec, text: t.text || '' } : { tail: (t.text || '').slice(-160) }) });
 
 const memNote = (m) => `mémoire basse (RAM ${m.ramMb} Mo${m.vramMb != null ? `, VRAM libre ${m.vramMb} Mo` : ''})`;
 export function listTasks() { return load().map((t) => pub(t)); }
@@ -60,8 +61,28 @@ export const queueState = () => ({ queueOn });
 export function getTask(id) { const t = load().find((x) => x.id === id); return t ? pub(t, true) : null; }
 
 const hooks = {};
+let onEnd = null; export const setEndHook = (fn) => { onEnd = fn; }; // fin d'une tâche de travail (réussie ou non) : notification
 export const setKindHook = (kind, fn) => { hooks[kind] = fn; }; // action à la fin d'une tâche d'un type donné (ex. la mémoire range le résultat)
-export function addTask(db, { title, spec, maxTokens = 0, source = '', model = 'chat', status = 'queued', kind = 'exec', execModel = 'chat', planTitle = '', project = '', meta = null, files = [], speed = 'auto' }) {
+// Étapes : une liste (une ligne par étape) devient une suite de tâches liées, faites dans l'ordre ;
+// chaque étape reçoit le but général et la fin de ce qu'a produit l'étape d'avant.
+export function splitSteps(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const items = lines.filter((l) => /^(\d+[.)]|[-*•])\s+/.test(l)).map((l) => l.replace(/^(\d+[.)]|[-*•])\s+/, '').trim()).filter(Boolean);
+  if (items.length < 2) return { goal: String(text || '').trim(), steps: [] };
+  const goal = lines.filter((l) => !/^(\d+[.)]|[-*•])\s+/.test(l)).join('\n').trim();
+  return { goal, steps: items.slice(0, 30) };
+}
+export function addTask(db, opts) {
+  const steps = Array.isArray(opts.steps) ? opts.steps.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 30) : [];
+  if (steps.length >= 2) { // une tâche en plusieurs étapes : un groupe de tâches liées
+    const group = `g${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`;
+    const goal = String(opts.spec || '').trim(); const title = String(opts.title || goal.split('\n')[0] || steps[0]).slice(0, 80);
+    const out = steps.map((st, i) => addOne(db, { ...opts, title: `${title} · ${i + 1}/${steps.length}`, spec: st, group, stepNo: i + 1, stepOf: steps.length, goal, stepText: st }));
+    return out[0];
+  }
+  return addOne(db, opts);
+}
+function addOne(db, { title, spec, maxTokens = 0, source = '', model = 'chat', status = 'queued', kind = 'exec', execModel = 'chat', planTitle = '', project = '', meta = null, files = [], speed = 'auto', bot = '', group = '', stepNo = 0, stepOf = 0, goal = '', stepText = '' }) {
   const s = String(spec || '').trim(); if (!s) throw new Error('Cahier des charges vide.');
   let mid = 'chat'; let mname = '';
   if (isCloud(model)) { mid = String(model); mname = cloudName(model); }
@@ -69,6 +90,8 @@ export function addTask(db, { title, spec, maxTokens = 0, source = '', model = '
   const t = { id: `t${Date.now().toString(36)}${crypto.randomBytes(2).toString('hex')}`, title: String(title || s.split('\n')[0] || 'Tâche').slice(0, 90), spec: s.slice(0, 60_000),
     maxTokens: Number(maxTokens) === 0 ? 0 : Math.min(60000, Math.max(200, Number(maxTokens) || 0)), // 0 = jusqu'à la fin (le moteur s'arrête seul, ou quand son contexte est plein)
     status: 'queued', note: '', text: '', outTok: 0, createdAt: Date.now(), source: String(source || '').slice(0, 40), model: mid, modelName: mname, kind: ['plan', 'notes', 'memo'].includes(kind) ? kind : 'exec', project: String(project || ''), meta: meta || undefined, execModel: execModel || 'chat', planTitle: String(planTitle || '').slice(0, 90), files: Array.isArray(files) ? files.map(String).filter(Boolean).slice(0, 30) : [], speed: PROFILES[speed] ? speed : 'auto' };
+  if (bot) t.bot = String(bot).replace(/[^\w.-]/g, '').slice(0, 40);
+  if (group) Object.assign(t, { group, stepNo, stepOf, goal: String(goal).slice(0, 20_000), stepText: String(stepText).slice(0, 4000) });
   if (status === 'draft') t.status = 'draft';
   load().push(t); save(true); if (t.status === 'queued') kick(db); return pub(t);
 }
@@ -138,7 +161,7 @@ async function agentRun(db, t, ac, rid) {
   else if (t.model && t.model !== 'chat') await W.setSessionModel(s.id, 'paiz', 'mule'); // modèle choisi pour la tâche = second moteur
   const brief = t.project ? `Tâche de fond lancée depuis PAIZ. Dossier de travail : ${dir}\nFais le travail directement dans ce dossier (crée ou modifie les fichiers nécessaires), puis termine par un court résumé de ce que tu as fait et des fichiers touchés.\n\n` : '';
   const files = (t.files || []).length ? `Fichiers à reprendre (lis-les d'abord, puis améliore-les sur place plutôt que de repartir de zéro) :\n${t.files.map((f) => '- ' + f).join('\n')}\n\n` : '';
-  await W.sendPrompt(s.id, brief + files + t.spec);
+  await W.sendPrompt(s.id, brief + files + (t.runSpec || t.spec));
   ac.signal.addEventListener('abort', () => { W.interrupt(s.id).catch(() => {}); }, { once: true });
   const t0 = Date.now();
   for (;;) {
@@ -184,7 +207,7 @@ async function runOne(db, t, portOverride) {
     const t00 = Date.now();
     for (;;) {
     att = new AbortController(); base = t.outTok || 0; let attFirst = 0; // vitesse d'écriture : mesurée depuis la dernière reprise (pauses exclues)
-    const messages = [{ role: 'user', content: t.spec }]; if (off && t.text) messages.push({ role: 'assistant', content: t.text });
+    const messages = [{ role: 'user', content: t.runSpec || t.spec }]; if (off && t.text) messages.push({ role: 'assistant', content: t.text });
     let r;
     try {
       r = await fetch(`http://127.0.0.1:${cfg.port}/v1/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([ac.signal, att.signal, AbortSignal.timeout(6 * 3600 * 1000)]),
@@ -238,15 +261,37 @@ async function runOne(db, t, portOverride) {
     }
   } catch (e) {
     if (t.rid !== rid || t.status === 'cancelled') { /* arrêt voulu */ } else { t.status = 'failed'; t.error = String(e.message || e).slice(0, 300); t.endedAt = Date.now(); }
-  } finally { clearInterval(guard); offCtl.delete(jobId); if (t.rid === rid) running = null; save(true); }
+  } finally {
+    clearInterval(guard); offCtl.delete(jobId); if (t.rid === rid) running = null; save(true);
+    const lastStep = !t.group || t.stepNo >= t.stepOf || t.status === 'failed';
+    if ((t.kind || 'exec') === 'exec' && ['done', 'failed'].includes(t.status) && lastStep) { try { onEnd?.(db, pub(t)); } catch { /* sans effet sur la tâche */ } }
+  }
 }
 
 let stepping = false; let idleSince = 0;
+// ce que le modèle reçoit : le caractère du bot qui s'en charge, le but, l'étape et la fin de l'étape d'avant
+function composeSpec(db, t) {
+  const parts = [];
+  const p = t.bot ? listPersonas(db).profiles.find((x) => x.id === t.bot) : null;
+  if (p) parts.push(`Tu es ${p.name}.${p.text ? ` ${p.text.trim()}` : ''}\nTu fais une tâche de fond, seul : pas de questions, livre directement le résultat.`);
+  if (t.group) {
+    parts.push(`But général :\n${t.goal || '(voir les étapes)'}`);
+    const prev = load().find((x) => x.group === t.group && x.stepNo === t.stepNo - 1);
+    if (prev?.text) parts.push(`Résultat de l'étape ${prev.stepNo} (fin) :\n${prev.text.slice(-6000)}`);
+    parts.push(`Étape ${t.stepNo} sur ${t.stepOf} : ${t.stepText}\nFais seulement cette étape.`);
+  } else parts.push(t.spec);
+  return parts.join('\n\n');
+}
 async function step() {
   if (running || stepping) return;
   stepping = true; // verrou posé avant tout await : deux appels rapprochés ne lancent jamais deux tâches
   try {
-    const t = queueOn ? load().find((x) => x.status === 'queued') : null;
+    const prevOf = (x) => load().find((y) => y.group === x.group && y.stepNo === x.stepNo - 1);
+    for (const x of load()) if (x.status === 'queued' && x.group && x.stepNo > 1) { // une étape dont la précédente a échoué ne partira jamais
+      const pv = prevOf(x); if (pv && ['failed', 'cancelled'].includes(pv.status)) { x.status = 'cancelled'; x.note = `Arrêtée : l'étape ${pv.stepNo} n'a pas abouti`; x.endedAt = Date.now(); save(true); }
+    }
+    const ready = (x) => x.status === 'queued' && (!x.group || x.stepNo <= 1 || prevOf(x)?.status === 'done' || !prevOf(x)); // une étape attend la précédente, sans bloquer le reste de la file
+    const t = queueOn ? load().find(ready) : null;
     if (!t) { // plus rien à faire : le second moteur se décharge après 30 s, la conversation en trop après 90 s (si aucune discussion n'est en cours)
       idleSince ||= Date.now();
       if (auxCurrent() && Date.now() - idleSince > 30000) await stopAux().catch(() => {});
@@ -254,6 +299,7 @@ async function step() {
       return;
     }
     idleSince = 0;
+    t.runSpec = composeSpec(dbRef, t);
     const cloud = isCloud(t.model);
     const mid = !cloud && t.model && t.model !== 'chat' ? Number(t.model) : 0;
     let port = 0;

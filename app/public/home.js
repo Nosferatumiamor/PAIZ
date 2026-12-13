@@ -61,6 +61,8 @@ export function initHome(ctx) {
   // ------------------------------------------------------------ NEST : une rangée de bots qui flottent
   function saltState(b) {
     const S = getS(); const run = H.tasks.find((t) => t.status === 'running'); const act = S.st?.relay?.active;
+    const mine = H.tasks.find((t) => t.bot === b.id && ['running', 'paused'].includes(t.status)); // une tâche confiée à ce bot
+    if (mine) { const pct = mine.maxTokens ? Math.min(97, Math.round((mine.outTok / mine.maxTokens) * 100)) : null; return { k: 'work', label: mine.status === 'paused' ? 'Tâche en pause' : 'Au travail', what: `Tâche : ${mine.title}`, pct: mine.stepOf ? Math.round(((mine.stepNo - 1) / mine.stepOf) * 100) : pct }; }
     if (b.speaking && (act || run)) {
       const pct = run && run.maxTokens ? Math.min(97, Math.round((run.outTok / run.maxTokens) * 100)) : null;
       const what = run ? `Tâche : ${run.title}` : act?.phase === 'ecriture' ? 'Écrit une réponse' : act?.phase === 'chargement' ? 'Charge le modèle' : 'Lit la demande';

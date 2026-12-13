@@ -1710,7 +1710,20 @@ export const PAIRS = [["rangé","parked"],
 ["Aucun salon ouvert. Choisis-en un sur l’","No room open. Pick one on the"],
 ["↓ Glisse les bots sur les salons","↓ Drag and drop bots onto rooms"],
 ["Bots précédents","Previous bots"],
-["Bots suivants","Next bots"]
+["Bots suivants","Next bots"],
+["📋 Confier une tâche","📋 Hand over a task"],
+["Qui s’en charge ?","Who takes it on?"],
+["Que doit-il faire ?","What should it do?"],
+["Réglages avancés","Advanced settings"],
+["Garder en brouillon","Keep as a draft"],
+["▶ C’est parti","▶ Go"],
+["dans le salon","in the room"],
+["Un travail qui prend du temps : le bot s’en occupe en fond, pendant que tu fais autre chose. Tu es prévenu quand c’est prêt.","A job that takes time: the bot handles it in the background while you do something else. You get notified when it is ready."],
+["Astuce : écris une liste (1. 2. 3. ou des tirets) et chaque ligne devient une étape.","Tip: write a list (1. 2. 3. or dashes) and each line becomes a step."],
+["Un long travail à confier ? Un bot s’en occupe en fond, étape par étape, et te prévient quand c’est prêt.","A long job to hand over? A bot handles it in the background, step by step, and tells you when it is ready."],
+["Longueur de chaque réponse","Length of each answer"],
+["Titre (facultatif : sinon la première ligne)","Title (optional: otherwise the first line)"],
+["Confier une tâche à un bot","Hand a task over to a bot"]
 ];
 export const RULES = [
   // écran d'accueil (home.js)

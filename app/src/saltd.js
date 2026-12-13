@@ -46,6 +46,8 @@ function ask(cmd, arg = '', ms = 4000) { // commande avec réponse (CAPTURE, CLI
   });
 }
 const notify = (title, text) => send(`NOTIFY ${b64(title)} ${b64(text)}`);
+// notification Windows (bulle) quand l'assistant clavier tourne ; sinon rien (l'application affiche son propre message)
+export function notifyUser(title, text) { if (!D.proc) return false; notify(String(title).slice(0, 80), String(text).slice(0, 240)); return true; }
 
 function onLine(db, line) {
   const [k, a, ...rest] = line.split(' '); const b = rest.join(' ');

@@ -67,6 +67,25 @@ mem = { ramMb: 9000, vramMb: 5000 };
 await wait(() => T.getTask(e.id).status === 'done'); assert.ok(jobCalls.includes('resume'));
 console.log('  ✔ tâches : pause si mémoire basse (RAM ou VRAM), reprise avec marge, fin normale');
 
+// tâche confiée à un bot, en étapes : dans l'ordre, chaque étape reçoit le caractère du bot, le but et la fin de l'étape d'avant
+assert.deepEqual(T.splitSteps('Range mes notes.\n1. Lire\n2. Classer\n- Résumer').steps, ['Lire', 'Classer', 'Résumer']);
+assert.equal(T.splitSteps('une seule chose').steps.length, 0);
+seen.length = 0;
+const g = T.addTask(db, { title: 'Notes', spec: 'Range mes notes.', steps: ['Lire', 'Classer'], bot: 'concis' });
+const sibs = () => T.listTasks().filter((x) => x.group === g.group);
+assert.equal(sibs().length, 2); assert.equal(sibs()[1].stepNo, 2); assert.equal(sibs()[0].bot, 'concis');
+await wait(() => sibs().every((x) => x.status === 'done'));
+assert.equal(seen.length, 2);
+assert.match(seen[0], /Étape 1 sur 2 : Lire/); assert.match(seen[0], /But général :\nRange mes notes\./); assert.match(seen[0], /^Tu es /);
+assert.match(seen[1], /Étape 2 sur 2 : Classer/); assert.match(seen[1], /Résultat de l'étape 1 \(fin\) :\nBonjour !/);
+// une étape ratée arrête les suivantes, sans bloquer le reste de la file
+const g2 = T.addTask(db, { title: 'X', spec: 'but', steps: ['lent un', 'deux'] });
+await wait(() => T.getTask(g2.id).status === 'running'); T.cancelTask(g2.id);
+const other = T.addTask(db, { title: 'Après', spec: 'autre chose' });
+await wait(() => T.getTask(other.id).status === 'done');
+assert.equal(T.listTasks().find((x) => x.group === g2.group && x.stepNo === 2).status, 'cancelled');
+console.log('  ✔ tâches : confiées à un bot, en étapes liées, une étape ratée arrête la suite');
+
 T.clearFinished(); assert.equal(T.listTasks().length, 0);
 srv.close(); try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* verrou */ }
 process.exit(0);

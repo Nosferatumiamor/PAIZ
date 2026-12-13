@@ -51,7 +51,7 @@ import { setupState, markSetupDone, installOpencode, opencodeJob } from './setup
 import { listProjects, saveProjects, patchProject, folderSize, revealFolder } from './projects.js';
 import { listSalts, patchSalt, createSalt, deleteSalt, BLOCKS, SLOTS, TEMPLATES } from './salt.js';
 import { getPreheat, setPreheat } from './preheat.js';
-import { daemonState, setDaemon, syncDaemon, trySalt } from './saltd.js';
+import { daemonState, setDaemon, syncDaemon, trySalt, notifyUser } from './saltd.js';
 import { prepTurn, nextSpeaker, journalOf, marks, addMarks } from './room.js';
 import { runScript, stopScript, runningFiles } from './runner.js';
 import { listSkills, setSkillEnabled, removeSkill, installFromGithub, installBuiltin, skillPrereqs, SKILLS_CURATED } from './skills.js';
@@ -60,7 +60,7 @@ import { diskHealth, scanCaches, flushCache, startBackup, backup, scanLeftovers,
 import { startPartialSweeper, sweepPartials, partialsConfig, setPartialsConfig, findStalePartials, auditTransfers, auditDamaged } from './partials.js';
 import { sweepOrphans, findStrays, stopStray } from './orphans.js';
 import { pickFolder, pickFiles } from './pickfolder.js';
-import { listTasks, getTask, addTask, cancelTask, retryTask, removeTask, clearFinished, startTasks, editTask, launchTasks, reorderTasks, queueControl, queueState } from './tasks.js';
+import { listTasks, getTask, addTask, cancelTask, retryTask, removeTask, clearFinished, startTasks, editTask, launchTasks, reorderTasks, queueControl, queueState, setEndHook } from './tasks.js';
 import { createPlan, createNotes } from './plans.js';
 import { noteActivity, memConfig, setMemConfig, listNotes, addNote, updateNote, removeNote, listSummaries, removeSummary, search as memSearch, startMemory } from './memory.js';
 import { listIdeas, addIdea, updateIdea, removeIdea } from './ideas.js';
@@ -399,7 +399,7 @@ export function createServer(db) {
       }
       // File de tâches du gros modèle local (une à la fois, la discussion reste libre)
       if (pathname === '/api/tasks' && req.method === 'GET') { sendJson(res, 200, { tasks: listTasks(), ...queueState() }); return; }
-      if (pathname === '/api/tasks' && req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, addTask(db, { title: b.title, spec: b.spec, maxTokens: b.maxTokens, source: b.source, model: b.model, project: typeof b.project === 'string' ? b.project : '', files: b.files, speed: b.speed, status: b.draft ? 'draft' : 'queued' })); return; }
+      if (pathname === '/api/tasks' && req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, addTask(db, { title: b.title, spec: b.spec, maxTokens: b.maxTokens, source: b.source, model: b.model, project: typeof b.project === 'string' ? b.project : '', files: b.files, speed: b.speed, status: b.draft ? 'draft' : 'queued', bot: typeof b.bot === 'string' ? b.bot : '', steps: Array.isArray(b.steps) ? b.steps : undefined })); return; }
       if (pathname === '/api/tasks/reorder' && req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, reorderTasks(Array.isArray(b.ids) ? b.ids.map(String) : [])); return; }
       if (pathname === '/api/tasks/launch' && req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, launchTasks(db, Array.isArray(b.ids) ? b.ids.map(String) : [])); return; }
       if (pathname === '/api/tasks/queue' && req.method === 'POST') { const b = await readBody(req); sendJson(res, 200, await queueControl(db, String(b.action || ''))); return; }
@@ -1031,6 +1031,11 @@ export async function startServer({ port = DEFAULT_PORT, open = false, host = '1
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, host, resolve);
+  });
+  setEndHook((d, t) => { // une tâche de travail finie : bulle Windows si l'assistant clavier tourne
+    const who = t.bot ? (listSalts(d).bots.find((b) => b.id === t.bot)?.name || t.bot) : 'PAIZ';
+    const title = t.group ? t.title.replace(/ · \d+\/\d+$/, '') : t.title;
+    notifyUser(t.status === 'done' ? `${who} a fini` : `${who} n'a pas pu finir`, t.status === 'done' ? `« ${title} » est prête.` : `« ${title} » : ${t.error || 'échec'}`);
   });
   startTasks(db);
   startMemory(db);

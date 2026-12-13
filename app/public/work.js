@@ -687,8 +687,9 @@ function castOf(dir, sid) {
 function botCtx(e, dir, bot) {
   document.querySelector('.w-tmenu')?.remove();
   const m = document.createElement('div'); m.className = 'w-tmenu'; m.style.left = `${Math.min(e.clientX, innerWidth - 240)}px`; m.style.top = `${e.clientY}px`;
-  m.innerHTML = `<button data-a="out">✕ Retirer ${esc(botName(bot))} du salon</button><button data-a="card">⚙ Sa fiche</button>`;
+  m.innerHTML = `<button data-a="at">@ Appeler ${esc(botName(bot))} dans le message</button><button data-a="out">✕ Retirer ${esc(botName(bot))} du salon</button><button data-a="card">⚙ Sa fiche</button>`;
   document.body.appendChild(m);
+  m.querySelector('[data-a="at"]').onclick = () => { m.remove(); mentionBot(bot); };
   m.querySelector('[data-a="card"]').onclick = () => { m.remove(); CARD.open(bot); };
   m.querySelector('[data-a="out"]').onclick = async () => {
     m.remove(); const rest = presentIn(dir).filter((b) => b !== bot);
@@ -698,6 +699,14 @@ function botCtx(e, dir, bot) {
     say(`${botName(bot)} quitte le salon.`); S.rendered = []; renderChat(true);
   };
   setTimeout(() => document.addEventListener('mousedown', function off(ev) { if (!ev.target.closest('.w-tmenu')) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
+}
+// « @ Appeler » : ajoute @Nom en tête du message (là où PAIZ lit les appels), après ceux déjà présents ; taper @ marche toujours
+function mentionBot(bot) {
+  const ta = $('#w-text'); if (!ta) return;
+  const name = botName(bot); const tag = /^[\p{L}\p{N}_-]+$/u.test(name) ? name : bot;
+  const lead = (ta.value.match(/^(\s*@[\p{L}\p{N}_-]+[,:]?\s*)*/u) || [''])[0];
+  if (!new RegExp(`@${tag}(?![\\p{L}\\p{N}_-])`, 'iu').test(lead)) ta.value = `${lead.trimEnd()}${lead.trim() ? ' ' : ''}@${tag} ${ta.value.slice(lead.length)}`;
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 function setFocus(dir, sid, bot) { const c = castOf(dir, sid).filter((b) => b !== bot); patchMeta(dir, { thread: { sid, room: { order: [bot, ...c] } } }); }
 function renderCast() {
@@ -711,6 +720,7 @@ function renderCast() {
   el.querySelectorAll('[data-cast]').forEach((b) => {
     b.oncontextmenu = (e) => { e.preventDefault(); botCtx(e, dir, b.dataset.cast); };
     b.onpointerdown = (e) => { // glisser verticalement pour réordonner ; un simple clic donne le focus
+      if (e.button !== 0) return; // clic droit : le menu du bot, sans toucher à son rang
       e.preventDefault(); const y0 = e.clientY; let moved = false; const h = b.offsetHeight + 6;
       const mv = (ev) => { const dy = ev.clientY - y0; if (Math.abs(dy) > 5) moved = true; if (moved) { b.style.transform = `translateY(${dy}px)`; b.classList.add('drag'); } };
       const up = (ev) => {

@@ -35,7 +35,7 @@ fn kill_tree(pid: u32) {
 
 type ChildSlot = Arc<Mutex<Option<Child>>>;
 
-const STARTUP_TIMEOUT: Duration = Duration::from_secs(20);
+const STARTUP_TIMEOUT: Duration = Duration::from_secs(90); // 20 s ne suffisaient pas au premier lancement après une reconstruction (antivirus qui analyse les fichiers neufs ?)
 
 /// `%APPDATA%\PAIZ` on Windows, `~/.config/PAIZ` elsewhere.
 fn paiz_root() -> PathBuf {

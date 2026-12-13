@@ -236,6 +236,10 @@ function frame() {
     if (S.stick) $('#w-down').classList.add('hidden');
   });
   $('#w-down').onclick = () => { S.stick = true; S.progAt = Date.now(); chat.scrollTop = chat.scrollHeight; $('#w-down').classList.add('hidden'); };
+  chat.addEventListener('contextmenu', (e) => { // clic droit sur l'avatar d'un message : retirer ce bot du salon
+    const av = e.target.closest('.w-av'); if (!av) return; const am = S.msgs.find((q) => q.id === av.closest('.w-msg').dataset.id); const ab = am && botOfMsg(am.id);
+    if (ab && curDir()) { e.preventDefault(); botCtx(e, curDir(), ab); }
+  });
   chat.addEventListener('click', (e) => {
     const x = e.target.closest('[data-act="hide"]');
     if (x) { const hm = S.msgs.find((q) => q.id === x.closest('.w-msg').dataset.id); if (S.hiddenFor !== S.cur) { S.hidden = loadHidden(S.cur); S.hiddenFor = S.cur; } if (hm?.hkey) { S.hidden.add(hm.hkey); saveHidden(); } S.rendered = []; renderChat(true); return; }
@@ -669,6 +673,22 @@ function castOf(dir, sid) {
   const rest = pres.filter((b) => !order.includes(b)).sort((a, b) => (a === S.per?.active ? -1 : b === S.per?.active ? 1 : 0));
   return [...order, ...rest];
 }
+// clic droit sur un visage de bot dans le salon : le retirer du salon (de tous ses fils), ou ouvrir sa fiche
+function botCtx(e, dir, bot) {
+  document.querySelector('.w-tmenu')?.remove();
+  const m = document.createElement('div'); m.className = 'w-tmenu'; m.style.left = `${Math.min(e.clientX, innerWidth - 240)}px`; m.style.top = `${e.clientY}px`;
+  m.innerHTML = `<button data-a="out">✕ Retirer ${esc(botName(bot))} du salon</button><button data-a="card">⚙ Sa fiche</button>`;
+  document.body.appendChild(m);
+  m.querySelector('[data-a="card"]').onclick = () => { m.remove(); CARD.open(bot); };
+  m.querySelector('[data-a="out"]').onclick = async () => {
+    m.remove(); const rest = presentIn(dir).filter((b) => b !== bot);
+    if (!rest.length) { say('Un salon garde au moins un bot : invites-en un autre avant de retirer celui-ci.', 'error'); return; }
+    await patchMeta(dir, { removeBot: bot });
+    if (S.per?.active === bot) await useBot(castOf(dir, S.cur)[0] || rest[0]);
+    say(`${botName(bot)} quitte le salon.`); S.rendered = []; renderChat(true);
+  };
+  setTimeout(() => document.addEventListener('mousedown', function off(ev) { if (!ev.target.closest('.w-tmenu')) { m.remove(); document.removeEventListener('mousedown', off); } }), 0);
+}
 function setFocus(dir, sid, bot) { const c = castOf(dir, sid).filter((b) => b !== bot); patchMeta(dir, { thread: { sid, room: { order: [bot, ...c] } } }); }
 function renderCast() {
   const el = $('#w-cast'); if (!el) return;
@@ -679,6 +699,7 @@ function renderCast() {
   el.innerHTML = cast.map((b, i) => `<button class="w-castb ${i === 0 ? 'focus' : ''}" data-cast="${esc(b)}" title="${esc(botName(b))}${i === 0 ? ' · a le focus : répond quand tu ne vises personne · clic : sa fiche' : ' · clic : lui donner le focus · glisser : changer l’ordre'}"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false"><span>${esc(botName(b))}</span></button>`).join('') + '<button class="w-castadd" id="w-castadd" title="Inviter ou faire sortir des bots (🎭 Salon)">＋</button>';
   el.querySelector('#w-castadd').onclick = (e) => openRoom(e.currentTarget);
   el.querySelectorAll('[data-cast]').forEach((b) => {
+    b.oncontextmenu = (e) => { e.preventDefault(); botCtx(e, dir, b.dataset.cast); };
     b.onpointerdown = (e) => { // glisser verticalement pour réordonner ; un simple clic donne le focus
       e.preventDefault(); const y0 = e.clientY; let moved = false; const h = b.offsetHeight + 6;
       const mv = (ev) => { const dy = ev.clientY - y0; if (Math.abs(dy) > 5) moved = true; if (moved) { b.style.transform = `translateY(${dy}px)`; b.classList.add('drag'); } };
@@ -695,8 +716,10 @@ function renderCast() {
   });
 }
 function presentIn(dir, sid) {
-  const th = metaOf(dir).threads?.[sid] || {}; const left = new Set(th.left || []); const known = new Set(botList().map((b) => b.id));
-  return [...new Set([...(metaOf(dir).bots || []), ...(th.bots || []), ...botsInThread(S.msgs)])].filter((b) => known.has(b) && !left.has(b));
+  // les bots appartiennent au salon : ceux qu'on y a posés, plus ceux qui ont déjà parlé dans ses fils (un retrait les enlève partout)
+  const m = metaOf(dir); const known = new Set(botList().map((b) => b.id));
+  const fromThreads = Object.values(m.threads || {}).flatMap((t) => (t.bots || []).filter((b) => !(t.left || []).includes(b)));
+  return [...new Set([...(m.bots || []), ...fromThreads])].filter((b) => known.has(b));
 }
 const MOOD = { calme: { cap: 0, hour: 0 }, normal: { cap: 1, hour: 6 }, anime: { cap: 2, hour: 12 } };
 async function meneur(sid) {
@@ -743,8 +766,8 @@ function openRoom(btn) {
     const avoid = {}; el.querySelectorAll('[data-avoid]').forEach((i) => { avoid[i.dataset.avoid] = i.value; });
     const pr = el.querySelector('#w-rpriv').value; el.remove();
     await patchMeta(dir, { thread: { sid, room: { mood, brief: el.querySelector('#w-rbrief').value, avoid } }, ...(pr !== pv ? { privacy: pr } : {}) });
-    for (const b of inv) if (!bots.includes(b)) await patchMeta(dir, { thread: { sid, addBot: b } });
-    for (const b of bots) if (!inv.has(b)) await patchMeta(dir, { thread: { sid, removeBot: b } });
+    for (const b of inv) if (!bots.includes(b)) await patchMeta(dir, { addBot: b });
+    for (const b of bots) if (!inv.has(b)) await patchMeta(dir, { removeBot: b });
     say(`Salon : ${mood === 'calme' ? 'calme' : mood === 'normal' ? 'normal' : 'animé'}.`);
   };
 }
@@ -1273,7 +1296,7 @@ async function sendNow(text, files, fromComposer) {
     renderChat(true);
     if (fromComposer) { ta.value = ''; S.files = []; renderThumbs(); }
     S.busy = true; S.execStart = Date.now();
-    if (sessionDir()) call('/api/work/projects/meta', 'POST', { dir: sessionDir(), touch: true, thread: { sid: id, addBot: S.per?.active || '' } }).catch(() => {}); // date du projet + bot impliqué (accueil)
+    if (sessionDir()) call('/api/work/projects/meta', 'POST', { dir: sessionDir(), touch: true, ...(S.per?.active ? { addBot: S.per.active } : {}) }).catch(() => {}); // date du projet + bot impliqué (accueil)
     await call('/api/work/prompt', 'POST', { sessionID: id, text, files });
     renderAll();
   } catch (e) { S.busy = false; say(e.message, 'error'); renderControls(); }

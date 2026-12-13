@@ -89,14 +89,19 @@ try {
   assert.ok(!fs.existsSync(badFile), 'écriture dans un dossier protégé : doit être refusée');
   console.log('  ✔ écriture : libre dans le projet, refusée dans un dossier protégé');
 
-  // outils de fichiers confinés au projet : un dossier ordinaire (non protégé) hors du projet est refusé, sauf un fichier cité par la tâche
+  // écriture confinée au projet (lecture libre ailleurs) : un dossier ordinaire hors du projet n'est pas modifiable, sauf un fichier cité par la tâche
   const outside = path.join(TMP, 'dehors'); fs.mkdirSync(outside, { recursive: true });
   await attempt('write', { path: path.join(outside, 'x.txt'), content: 'x' });
   assert.ok(!fs.existsSync(path.join(outside, 'x.txt')), 'écriture hors du projet (dossier ordinaire) : doit être refusée');
   const citeDir = path.join(TMP, 'cite'); fs.mkdirSync(citeDir); const cited = path.join(citeDir, 'cite.txt'); fs.writeFileSync(cited, 'avant');
   await attempt('edit', { path: cited, oldString: 'avant', newString: 'apres' }, [cited]);
   assert.equal(fs.readFileSync(cited, 'utf8'), 'apres', 'fichier cité par la tâche : doit rester modifiable');
-  console.log('  ✔ confinement : hors du projet refusé, sauf les fichiers cités par la tâche');
+  fs.writeFileSync(path.join(outside, 'lis.txt'), 'LU-DEHORS-5');
+  step = { tool: 'read', args: { path: path.join(outside, 'lis.txt') } };
+  { const s2 = await call('POST', '/api/session', { location: { directory: work }, title: 't', model: { id: 'local', providerID: 'paiz' }, permissions: guardRules(db) }); const id2 = JSON.parse(s2.t).data.id; await call('POST', `/api/session/${id2}/prompt`, { text: 'go' }); for (let i = 0; i < 60; i++) { await sleep(500); const a = await call('GET', '/api/session/active'); if (!JSON.parse(a.t).data?.[id2]) break; } assert.ok((await call('GET', `/api/session/${id2}/message`)).t.includes('LU-DEHORS-5'), 'lecture hors du projet : doit passer'); }
+  await attempt('write', { path: path.join(work, '..', 'dehors', 'y.txt'), content: 'x' });
+  assert.ok(!fs.existsSync(path.join(outside, 'y.txt')), 'écriture via ../ : doit être refusée');
+  console.log('  ✔ confinement : lecture libre ailleurs, écriture seulement dans le projet (sauf fichiers cités par la tâche)');
 
   // « Revenir ici » : dans un dépôt git, l'annulation d'OpenCode défait aussi le terminal (suppression, création, écrasement)
   const rv = path.join(work, 'rv'); fs.mkdirSync(rv); spawnSync('git', ['init', '-q'], { cwd: rv });

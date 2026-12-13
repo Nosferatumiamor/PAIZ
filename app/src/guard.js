@@ -47,18 +47,18 @@ const VERBS = ['del', 'erase', 'rd', 'rmdir', 'rm', 'Remove-Item', 'ri', 'mv', '
 // Commandes qui n'ont jamais leur place dans un travail de programmation.
 const NEVER = ['format *', 'format.com*', 'diskpart*', 'bcdedit*', 'shutdown*', 'reg delete*', 'reg add*', 'mkfs*', 'dd if=*', 'cipher /w*', 'vssadmin delete*', 'wmic * delete*', 'Stop-Computer*', 'Restart-Computer*', 'Clear-Disk*', 'Format-Volume*', 'Remove-Partition*', 'Set-ExecutionPolicy*', 'rm -rf /', 'rm -rf /*', 'rm -rf ~*', 'rm -rf $HOME*', 'rm -fr ~*'];
 
-// extraFiles : fichiers hors du projet qu'une tâche cite explicitement (« fichiers à reprendre ») : leur dossier reste accessible.
+// extraFiles : fichiers hors du projet qu'une tâche cite explicitement (« fichiers à reprendre ») : eux seuls restent modifiables.
 export function guardRules(db, extraFiles = []) {
   const rules = [{ action: '*', resource: '*', effect: 'allow' }];
   const deny = (action, resource) => rules.push({ action, resource, effect: 'deny' });
-  // outils de fichiers confinés au dossier du projet : tout ce qui est dehors est refusé (audit du 13/12/2026 : sans ça, les dépôts
-  // et documents hors de la liste protégée étaient lisibles et modifiables)
-  deny('external_directory', '*'); deny('external_directory', '**');
+  // ÉCRITURE confinée au dossier du projet ; la LECTURE reste libre partout (sauf dossiers protégés, plus bas).
+  // OpenCode nomme une écriture DANS le projet par un chemin relatif et une écriture dehors par un chemin absolu (C:/…, /…) ou en ../ :
+  // on refuse donc l'action « edit » (write, edit, patch) sur ces formes. Vérifié sur un vrai OpenCode (test/guard.mjs).
+  for (const r of ['?:*', '/*', '\\*', '../*', '..\\*', '..']) deny('edit', r);
   for (const f of extraFiles) {
     const n = norm(f); if (!n || protectedPaths(db).some((p) => n.toLowerCase() === p.toLowerCase() || n.toLowerCase().startsWith(p.toLowerCase() + path.sep))) continue;
-    // OpenCode juge par dossier (« <dossier>/* ») : le fichier cité ouvre son dossier, sans les sous-dossiers
-    const d = path.dirname(n);
-    rules.push(...[d, path.join(d, '*'), fwd(d), `${fwd(d)}/*`].map((resource) => ({ action: 'external_directory', resource, effect: 'allow' })));
+    // fichier cité par une tâche (« fichiers à reprendre ») : modifiable sur place, lui seul
+    rules.push(...[n, fwd(n)].map((resource) => ({ action: 'edit', resource, effect: 'allow' })));
   }
   for (const p of protectedPaths(db)) {
     deny('external_directory', p); deny('external_directory', `${fwd(p)}/**`);

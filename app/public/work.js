@@ -187,7 +187,7 @@ function frame() {
       <div class="toolbar" style="gap:12px;margin:0 0 6px"><label class="check" title="Chaque lettre qui s’affiche fait un petit son, comme dans les dialogues des vieux jeux vidéo"><input type="checkbox" id="w-blip-on"> Sons de dialogue</label><label class="w-sel">Voix <select id="w-blip-voice">${Object.entries(VOICES).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('')}</select></label><button class="btn small" id="w-blip-try">Écouter</button></div>
       <input class="input" id="w-per-name" placeholder="Nom du profil">
       <textarea class="input" id="w-per-text" rows="9" placeholder="Ex. : Tu es un relecteur de code sévère mais bienveillant…"></textarea>
-      <div class="toolbar" style="margin-top:10px"><button class="btn danger" id="w-per-del">Supprimer</button><span class="grow"></span><button class="btn" id="w-per-new">Nouveau profil</button><button class="btn primary" id="w-per-apply">Enregistrer et appliquer</button></div></div></div>
+      <div class="toolbar" style="margin-top:10px"><button class="btn danger" id="w-per-del">Supprimer</button><span class="grow"></span><button class="btn hidden" id="w-per-new" hidden>Nouveau profil</button><button class="btn primary" id="w-per-apply">Enregistrer et appliquer</button></div></div></div>
     <div class="care-modal hidden" id="w-tb"><div class="care-box w-tbbox"><button class="w-x" id="w-tb-x" title="Fermer">✕</button><div id="w-tb-body"></div></div></div>
     <div class="care-modal hidden" id="w-arch"><div class="care-box w-archbox"><button class="w-x" id="w-arch-x" title="Fermer">✕</button><h2>🗄 Archive des projets</h2><div id="w-arch-body"></div></div></div>
     <div class="care-modal hidden" id="w-modal"><div class="care-box"><h2>Interrompre les opérations ?</h2><div class="toolbar" style="justify-content:flex-end;margin-top:16px"><button class="btn big" id="w-no">Annuler</button><button class="btn danger big" id="w-yes">■ Interrompre</button></div></div></div>
@@ -309,7 +309,6 @@ async function openPersona(pick) {
   $('#w-per-sel').innerHTML = S.per.profiles.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}${p.id === S.per.active ? ' (actif)' : ''}</option>`).join('');
   fillPersona(typeof pick === 'string' ? pick : S.per.active);
   $('#w-per').classList.remove('hidden');
-  if (pick === null) $('#w-per-new').click(); // « Nouveau SALT » : un nouveau caractère
 }
 // ---- fermeture d'un projet : overlay « corbeille ou effacer »
 let delDir = null; let delSess = null;
@@ -718,14 +717,14 @@ function renderCast() {
   if (cast.length < 2) { // un seul bot : le grand visage, et le ＋ en dessous pour en inviter d'autres
     $('#w-face')?.classList.remove('hidden'); $('#w-wrap')?.classList.remove('cast-on');
     if (!dir) { el.innerHTML = ''; el.hidden = true; el.dataset.sig = ''; return; }
-    if (el.dataset.sig !== 'solo') { el.dataset.sig = 'solo'; el.className = 'w-cast solo'; el.innerHTML = '<button class="w-castadd" id="w-castadd" title="Inviter des bots dans ce salon (🎭 Salon)">＋</button>'; el.querySelector('#w-castadd').onclick = (e) => openRoom(e.currentTarget); }
+    if (el.dataset.sig !== 'solo') { el.dataset.sig = 'solo'; el.className = 'w-cast solo'; el.innerHTML = '<button class="w-castadd" id="w-castadd" title="Inviter un bot dans ce salon">＋</button>'; el.querySelector('#w-castadd').onclick = (e) => openInvite(e.currentTarget); }
     el.hidden = false; return;
   }
   el.className = 'w-cast';
   el.hidden = false; $('#w-face')?.classList.add('hidden'); $('#w-wrap')?.classList.add('cast-on'); // à plusieurs, la pile remplace le grand visage
   const sig = cast.join(',') + '|' + S.per?.active; if (el.dataset.sig === sig) return; el.dataset.sig = sig;
-  el.innerHTML = cast.map((b, i) => `<button class="w-castb ${i === 0 ? 'focus' : ''}" data-cast="${esc(b)}" title="${esc(botName(b))}${i === 0 ? ' · a le focus : répond quand tu ne vises personne · clic : sa fiche' : ' · clic : lui donner le focus · glisser : changer l’ordre'}"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false"><span>${esc(botName(b))}</span></button>`).join('') + '<button class="w-castadd" id="w-castadd" title="Inviter ou faire sortir des bots (🎭 Salon)">＋</button>';
-  el.querySelector('#w-castadd').onclick = (e) => openRoom(e.currentTarget);
+  el.innerHTML = cast.map((b, i) => `<button class="w-castb ${i === 0 ? 'focus' : ''}" data-cast="${esc(b)}" title="${esc(botName(b))}${i === 0 ? ' · a le focus : répond quand tu ne vises personne · clic : sa fiche' : ' · clic : lui donner le focus · glisser : changer l’ordre'}"><img src="/v2/faces/${esc(faceOf(b))}-normal.webp" alt="" draggable="false"><span>${esc(botName(b))}</span></button>`).join('') + '<button class="w-castadd" id="w-castadd" title="Inviter un bot dans ce salon">＋</button>';
+  el.querySelector('#w-castadd').onclick = (e) => openInvite(e.currentTarget);
   el.querySelectorAll('[data-cast]').forEach((b) => {
     b.oncontextmenu = (e) => { e.preventDefault(); botCtx(e, dir, b.dataset.cast); };
     b.onpointerdown = (e) => { // glisser verticalement pour réordonner ; un simple clic donne le focus
@@ -771,6 +770,19 @@ async function meneur(sid) {
   if (await useBot(r.next)) await sendNow(turnText(botName(r.next), r.why || 'tu as quelque chose de neuf à apporter'), [], false);
 }
 // le panneau 🎭 Salon : ambiance, consigne, sujets à éviter par bot, confidentialité du projet
+// « ＋ » de la colonne des bots : juste la liste des bots existants (visage + nom) ; un clic l'invite dans le salon.
+// On ne crée pas de bot ici : ça se fait seulement sur l'accueil (« Nouveau SALT »). Les réglages du salon restent sous 🎭 Salon.
+function openInvite(btn) {
+  document.querySelector('.w-invpop')?.remove();
+  const dir = curDir() || S.folder || ''; if (!dir) return;
+  const here = presentIn(dir, S.cur); const list = botList().filter((b) => !here.includes(b.id));
+  const el = document.createElement('div'); el.className = 'w-invpop';
+  el.innerHTML = `<div class="w-invh">Inviter dans le salon</div>${list.length ? list.map((b) => `<button class="w-invb" data-inv="${esc(b.id)}"><img src="/v2/faces/${esc(faceOf(b.id))}-normal.webp" alt="" draggable="false"><span>${esc(b.name)}</span></button>`).join('') : '<div class="muted small w-inv0">Tous les bots sont déjà là. Un nouveau bot se crée sur l’accueil (Nouveau SALT).</div>'}`;
+  document.body.appendChild(el);
+  const r = btn.getBoundingClientRect(); el.style.top = `${Math.min(r.top, innerHeight - el.offsetHeight - 10)}px`; el.style.right = `${innerWidth - r.left + 8}px`;
+  el.querySelectorAll('[data-inv]').forEach((b) => { b.onclick = async () => { el.remove(); await patchMeta(dir, { addBot: b.dataset.inv }); say(`${botName(b.dataset.inv)} rejoint le salon.`); renderCast(); }; });
+  setTimeout(() => document.addEventListener('mousedown', function off(ev) { if (!ev.target.closest('.w-invpop')) { el.remove(); document.removeEventListener('mousedown', off); } }), 0);
+}
 function openRoom(btn) {
   document.querySelector('.w-roompop')?.remove();
   const dir = curDir(); const sid = S.cur; if (!dir || !sid) { say('Ouvre d’abord un fil.'); return; }

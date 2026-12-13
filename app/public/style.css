@@ -1457,3 +1457,11 @@ body.v2 .work-chat-wrap .w-face { top: 48px; }
 .w-projn{cursor:text}
 .z-phead .h-search{margin-left:16px}
 .w-cast.solo, body.v2 .w-cast.solo { top: 132px; }
+
+/* « ＋ » de la colonne des bots : inviter un bot existant */
+.w-invpop{position:fixed;z-index:60;background:var(--panel,#141b1f);border:1px solid var(--border,#2a3439);border-radius:12px;padding:8px;box-shadow:0 10px 30px rgba(0,0,0,.45);min-width:180px;max-height:60vh;overflow:auto}
+.w-invh{font-size:12px;color:var(--muted,#9aa);padding:2px 6px 6px}
+.w-invb{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;border-radius:8px;padding:5px 6px;color:inherit;cursor:pointer;text-align:left;font:inherit}
+.w-invb:hover{background:rgba(79,209,197,.12)}
+.w-invb img{width:30px;height:30px;border-radius:50%}
+.w-inv0{padding:4px 6px;max-width:220px}

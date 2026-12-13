@@ -104,7 +104,7 @@ function upstream(port, pathname, method, headers, body) {
 // messages de l'utilisateur) : le début du prompt reste stable, donc réutilisé, tant que rien de nouveau n'est demandé.
 const CORE = new Set(['read', 'edit', 'write', 'glob', 'grep', 'apply_patch', 'patch', 'list', 'ls']);
 const GROUPS = [
-  { id: 'terminal', tools: ['shell', 'bash', 'powershell', 'cmd'], re: /\b(git|commit|branche|branch|merge|push|pull|test|tests|npm|pnpm|yarn|pip|cargo|install\w*|build|compil\w*|lance\w*|lancer|ex[ée]cute\w*|run|script|d[ée]p[ôo]t|repo|serveur|server|terminal|commande|console|format\w*|lint\w*)\b/i },
+  { id: 'terminal', tools: ['shell', 'bash', 'powershell', 'cmd'], re: /(\bgit\w*|\bcommit\w*|\bbranche|\bbranch|\bmerge|\bpush\w*|\bpull|\bclone\w*|\bpouss\w*|\b(?:test|tests|npm|pnpm|yarn|pip|cargo|install\w*|build|compil\w*|lance\w*|lancer|ex[ée]cute\w*|run|script|d[ée]p[ôo]t|repo|serveur|server|terminal|commande|console|format\w*|lint\w*)\b)/i },
   { id: 'web', tools: ['webfetch', 'websearch'], re: /(https?:|www\.|github|gitlab|\bweb\b|internet|\burl\b|documentation|\bdocs?\b|cherche\w* (sur|en ligne)|recherche\w* (sur|en ligne|web)|librairie|biblioth[èe]que|package|\bsite\b)/i },
   { id: 'agents', tools: ['subagent', 'task', 'skill', 'question', 'execute', 'experimental_image_generate'], re: /(sous-?agent|\bagents?\b|en parall[èe]le|\bskill|g[ée]n[èe]re\w* une image|cr[ée]e\w* une image|dessine)/i },
 ];

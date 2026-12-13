@@ -647,6 +647,8 @@ async function pollLive() {
 }
 setInterval(pollLive, 500);
 setInterval(() => { if (S.busy || $('#w-asks')?.dataset.ids) pollAsks(); }, 1500);
+// visages des bots : jamais le menu « Enregistrer l'image » du navigateur (les images des réponses, elles, le gardent)
+document.addEventListener('contextmenu', (e) => { if (e.target.closest?.('img[src*="/v2/faces/"]')) e.preventDefault(); });
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('#w-asks [data-askr]'); if (!b) return;
   const card = b.closest('.w-ask'); const a = (S.asks || []).find((x) => x.id === card?.dataset.askid); if (!a) return;
@@ -916,6 +918,7 @@ function renderHead() {
     S.headSig = html; $('#w-head').innerHTML = html; TB?.refreshTodo?.();
     paintFace();
     if ($('#w-face')) $('#w-face').onclick = () => CARD.open(S.per?.active || 'assistant'); // la fiche SALT (nouvelle), plus l'ancienne
+    if ($('#w-face')) $('#w-face').oncontextmenu = (e) => { e.preventDefault(); const d = sessionDir() || S.folder || ''; if (d) botCtx(e, d, S.per?.active || 'assistant'); else CARD.open(S.per?.active || 'assistant'); }; // clic droit : le menu du bot (pas celui du navigateur)
     if ($('#w-modelbtn')) $('#w-modelbtn').onclick = openModelMenu;
     $('#w-sndb').onclick = () => { const on = !blipSettings().on; setBlipSettings({ on }); if (!on) stopBlips(); S.headSig = ''; renderHead(); };
     $('#w-sndv').oninput = (e) => { setBlipSettings({ vol: Number(e.target.value) / 100 }); const b = $('#w-sndb'); if (b) b.textContent = Number(e.target.value) > 50 ? '🔊' : '🔉'; };
